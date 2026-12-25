@@ -78,10 +78,10 @@ test('un sommeil qui passe minuit est partagé entre les deux jours', async ({ p
   await page.click('#prev'); await tuile(page, 'dodo'); await page.click('#more summary');
   await page.fill('#f-t', jourLocal(-2) + 'T22:00'); await page.fill('#f-end', jourLocal(-1) + 'T03:00');
   await valider(page);
-  await expect(page.locator('#l-dodo')).toHaveText('3 h 00 ce jour');
-  await expect(page.locator('#ring .arc')).toHaveCount(1);
+  await expect(page.locator('#dit')).toContainText('3 h 00 de dodo');
+  await expect(page.locator('.couv')).toHaveCount(1);
   await page.click('#prev');
-  await expect(page.locator('#l-dodo')).toHaveText('2 h 00 ce jour');
+  await expect(page.locator('#dit')).toContainText('2 h 00 de dodo');
   await expect(lignes(page)).toContainText('5 h 00');
 });
 
@@ -203,16 +203,36 @@ test('couleurs jour et nuit : réglage gardé, saisies intactes', async ({ page 
   await expect(lignes(page)).toContainText('60 ml');
 });
 
-test('le cadran place chaque saisie à la bonne heure, avec son logo', async ({ page }) => {
+test('la journée place chaque saisie sur le bon fil, à la bonne heure', async ({ page }) => {
   await page.evaluate(k => {
     const s = JSON.parse(localStorage.getItem('carnet-bebe')), e = {}, [a, m, j] = k.split('-').map(Number);
-    [['sein', 0], ['bib', 6], ['couche', 12], ['temp', 18], ['med', 3], ['note', 9], ['tire', 15], ['soin', 21], ['dodo', 22]].forEach(([k, h]) => { const t = new Date(a, m - 1, j, h).getTime(); e[k] = { id: k, k, t, end: k === 'dodo' || k === 'sein' ? t + 36e5 : null, side: 'G', ml: 60, what: 'pipi', v: 37, name: 'x', txt: 'x' }; });
+    [['sein', 0], ['bib', 6], ['couche', 12], ['temp', 17], ['med', 3], ['note', 9], ['tire', 15], ['soin', 20], ['dodo', 22]].forEach(([k, h]) => { const t = new Date(a, m - 1, j, h).getTime(); e[k] = { id: k, k, t, end: k === 'dodo' || k === 'sein' ? t + 36e5 : null, side: 'G', ml: 60, what: 'pipi', v: 37, name: 'x', txt: 'x' }; });
     s.days = { [k]: { d: k, e } }; localStorage.setItem('carnet-bebe', JSON.stringify(s));
   }, jourLocal(-1));
   await page.reload(); await page.click('#prev');
-  await expect(page.locator('#ring .h')).toHaveText(['0h', '3h', '6h', '9h', '12h', '15h', '18h', '21h']);
-  const vu = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#ring .ev')].map(g => { const [x, y] = g.getAttribute('transform').match(/[\d.]+/g).map(Number); return [g.dataset.kind, Math.round(((Math.atan2(x + 14 - 200, 200 - y - 14) / Math.PI * 12) + 24) % 24 * 10) / 10 % 24]; })));
-  expect(vu).toEqual({ sein: 0, bib: 6, couche: 12, temp: 18, med: 3, note: 9, tire: 15, soin: 21, dodo: 22 });
+  await expect(page.locator('.fil .h')).toHaveText(['0h', '2h', '4h', '6h', '6h', '8h', '10h', '12h', '12h', '14h', '16h', '18h', '18h', '20h', '22h', '24h']);
+  // L'heure est relue à partir de la position du point d'attache, comparée aux repères écrits sur le fil.
+  const vu = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.fil')].flatMap((f, i) => {
+    const x = [...f.querySelectorAll('.h')].map(t => +t.getAttribute('x')), h = c => Math.round((i * 6 + (c - x[0]) / (x[3] - x[0]) * 6) * 10) / 10;
+    const pts = [...f.querySelectorAll('svg > circle')].map(c => h(+c.getAttribute('cx')));
+    return [...[...f.querySelectorAll('.pin')].map((p, n) => [p.dataset.pin, pts[n]]), ...[...f.querySelectorAll('.couv')].filter(c => c.querySelector('svg')).map(c => [c.dataset.pin, h(parseFloat(c.style.left))])];
+  })));
+  expect(vu).toEqual({ sein: 0, bib: 6, couche: 12, temp: 17, med: 3, note: 9, tire: 15, soin: 20, dodo: 22 });
+});
+
+test('toucher un logo ouvre tout de suite le détail', async ({ page }) => {
+  await tuile(page, 'couche'); await page.click('[data-full]'); await page.click('[data-v=selles]'); await page.selectOption('#f-color', 'Jaune');
+  await page.fill('#f-txt', 'après le bain <b>'); await valider(page);
+  const pin = page.locator('.pin'); await expect(pin).toHaveCount(1); await pin.evaluate(e => e.scrollIntoView({ block: 'center' })); // sinon caché par la barre d'onglets sur un petit écran
+  const o = await pin.boundingBox(); await page.mouse.move(o.x + 17, o.y + 17); await page.mouse.down();
+  const b = page.locator('#bulle'); await expect(b).toBeVisible(); // dès que le doigt touche, avant même de le relever
+  await page.mouse.up(); await expect(b).toBeVisible();
+  for (const t of ['Couche : selles', 'Jaune', 'après le bain <b>', 'À ']) await expect(b).toContainText(t);
+  const q = await b.boundingBox(), l = page.viewportSize().width; expect(q.x).toBeGreaterThanOrEqual(0); expect(q.x + q.width).toBeLessThanOrEqual(l); expect(q.y).toBeGreaterThanOrEqual(0);
+  await b.locator('button').click(); await expect(page.locator('#dt')).toContainText('Modifier'); await expect(b).toBeHidden();
+  await page.click('#x'); await pin.click(); await expect(b).toBeVisible();
+  await page.locator('h2', { hasText: 'Journal' }).click(); await expect(b).toBeHidden();
+  await pin.focus(); await page.keyboard.press('Enter'); await expect(b).toBeVisible(); await page.keyboard.press('Escape'); await expect(b).toBeHidden();
 });
 
 test('une journée très remplie : aucun logo ne se chevauche', async ({ page }) => {
@@ -222,8 +242,8 @@ test('une journée très remplie : aucun logo ne se chevauche', async ({ page })
     s.days = { [k]: { d: k, e } }; localStorage.setItem('carnet-bebe', JSON.stringify(s));
   }, jourLocal(-1));
   await page.reload(); await page.click('#prev');
-  const min = await page.evaluate(() => { const P = [...document.querySelectorAll('#ring .ev')].map(g => g.getAttribute('transform').match(/[\d.]+/g).map(Number)); let d = 999; P.forEach((a, i) => P.slice(i + 1).forEach(b => d = Math.min(d, Math.hypot(a[0] - b[0], a[1] - b[1])))); return [P.length, d]; });
-  expect(min[0]).toBe(30); expect(min[1]).toBeGreaterThan(28);
+  const min = await page.evaluate(() => { let d = 999, n = 0; for (const f of document.querySelectorAll('.fil')) { const P = [...f.querySelectorAll('.pin')].map(p => [parseFloat(p.style.left), parseFloat(p.style.top)]); n += P.length; P.forEach((a, i) => P.slice(i + 1).forEach(b => d = Math.min(d, Math.hypot(a[0] - b[0], a[1] - b[1])))); } return [n, d]; });
+  expect(min[0]).toBe(30); expect(min[1]).toBeGreaterThan(34);
 });
 
 test('aucun texte ne déborde de sa vignette', async ({ page }) => {
