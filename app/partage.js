@@ -71,7 +71,7 @@ const couperAvis=async()=>{S.avis=0;garder();peindre();try{await appel('/abonner
 /* rejoindre, inviter, quitter */
 const entrer=async(texte,nom)=>{const inv=/LOLO-([\w-]{43})(?![\w-])/.exec(texte),act=/\b[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}\b/.exec(texte.toUpperCase());if(!inv&&!act)throw Error("Ce code n'est pas complet. Copiez tout le message reçu, puis collez-le ici.");
 const code=inv?inv[1]:b64(crypto.getRandomValues(new Uint8Array(32))),k=await cles(code),appareil=b64(crypto.getRandomValues(new Uint8Array(12)));
-try{if(!inv)await appel('/ouvrir',{activation:act[0]},k);await appel('/echanger',{depuis:0,appareil,fiches:[]},k)}catch(e){throw Error(e.code===429?'Trop d\'essais. Réessayez dans une heure.':e.code===401||e.code===403?"Ce code n'est pas reconnu.":'Pas de connexion. Réessayez dans un instant.')}
+try{if(!inv)await appel('/ouvrir',{activation:act[0]},k);await appel('/echanger',{depuis:0,appareil,fiches:[]},k)}catch(e){throw Error(e.code===429?'Trop d\'essais. Réessayez dans une heure.':e.motif==='complet'?'Tous les carnets partagés sont déjà utilisés.':e.code===401||e.code===403?"Ce code n'est pas reconnu.":'Pas de connexion. Réessayez dans un instant.')}
 K=k;S={code,appareil,nom:nom.trim().slice(0,20),n:0,avis:0,meta:{}};await coffre(k.aes).catch(()=>{});const P=plat();examiner(P,true);
 if(inv&&S.meta.c)S.meta.c=[0,S.meta.c[1],0,0];/* la fiche du bébé déjà partagée l'emporte */for(const[c,p]of Object.entries(P))if(p.v)titres[c]=Carnet.titre(p.t,p.v);garder();await echanger()};
 const inviter=async()=>{const t=`Rejoins le carnet de bébé sur Lolo Popo Dodo.\n1. Installe l'application : https://lolopopododo.github.io\n2. Ouvre-la par son icône, onglet Bébé, « J'ai un code de partage ».\n3. Colle tout ce message.\n\nLOLO-${S.code}`;
