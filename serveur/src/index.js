@@ -14,6 +14,7 @@ export class Carnet extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS fiches(i TEXT PRIMARY KEY, n INTEGER NOT NULL, d TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS parN ON fiches(n);
       CREATE TABLE IF NOT EXISTS abonnes(appareil TEXT PRIMARY KEY, endpoint TEXT, p256dh TEXT, auth TEXT);
+      CREATE TABLE IF NOT EXISTS rappel(id INTEGER PRIMARY KEY, a INTEGER NOT NULL, m TEXT NOT NULL, fait INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS etat(cle TEXT PRIMARY KEY, v INTEGER)`);
   }
   lire(c) { return this.sql.exec('SELECT v FROM etat WHERE cle=?', c).toArray()[0]?.v ?? 0; }
@@ -27,7 +28,7 @@ export class Carnet extends DurableObject {
   ouvrir() { this.poser('ouvert', 1); }
 
   // Écrit seulement si le téléphone est à jour ; sinon il reçoit d'abord ce qui lui manque, puis réessaie.
-  echanger({ depuis, fiches, avis, appareil }) {
+  echanger({ depuis, fiches, avis, appareil, rappel }) {
     if (!this.existe()) return null;
     const n = this.lire('n');
     if (depuis > n) depuis = 0;
@@ -43,11 +44,28 @@ export class Carnet extends DurableObject {
       this.poser('n', m);
       if (avis) this.ctx.waitUntil(this.prevenir(avis, appareil));
     }
+    if (rappel !== undefined) this.programmer(rappel);
     return { ok: true, n: m, fiches: [], suite: false };
   }
-  async prevenir(avis, sauf) {
+  // Rappel de repas : une heure d'envoi en clair et un texte chiffré. Un seul à la fois, envoyé une seule fois.
+  programmer(r) {
+    const v = this.sql.exec('SELECT a FROM rappel').toArray()[0];
+    if (!r) { if (v) { this.sql.exec('DELETE FROM rappel'); this.ctx.storage.deleteAlarm(); } return; }
+    if (v?.a === r.a) return;
+    const passe = r.a <= Date.now();
+    this.sql.exec('INSERT INTO rappel VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET a=excluded.a,m=excluded.m,fait=excluded.fait', r.a, r.m, passe ? 1 : 0);
+    if (passe) this.ctx.storage.deleteAlarm(); else this.ctx.storage.setAlarm(r.a);
+  }
+  async alarm() {
+    const r = this.sql.exec('SELECT a,m,fait FROM rappel').toArray()[0];
+    if (!r || r.fait) return;
+    if (r.a > Date.now() + 1000) return this.ctx.storage.setAlarm(r.a);
+    this.sql.exec('UPDATE rappel SET fait=1');
+    await this.prevenir(r.m, '', 1800);
+  }
+  async prevenir(avis, sauf, ttl) {
     await Promise.all(this.sql.exec('SELECT * FROM abonnes WHERE appareil<>?', sauf).toArray().map(async a => {
-      try { const s = await envoyer(a, avis, this.env); if (s === 404 || s === 410) this.sql.exec('DELETE FROM abonnes WHERE appareil=? AND endpoint=?', a.appareil, a.endpoint); } catch {}
+      try { const s = await envoyer(a, avis, this.env, ttl); if (s === 404 || s === 410) this.sql.exec('DELETE FROM abonnes WHERE appareil=? AND endpoint=?', a.appareil, a.endpoint); } catch {}
     }));
   }
   abonner({ appareil, abo }) {
@@ -87,7 +105,7 @@ export default {
     let r;
     if (chemin === '/echanger') {
       const f = c.fiches;
-      if (!Number.isInteger(c.depuis) || c.depuis < 0 || !Array.isArray(f) || f.length > MAX_LOT || !f.every(x => x && texte(x.i, 40) && texte(x.d, 16000)) || (c.avis != null && !texte(c.avis, 3000))) return rep(400, { erreur: 'format' });
+      if (!Number.isInteger(c.depuis) || c.depuis < 0 || !Array.isArray(f) || f.length > MAX_LOT || !f.every(x => x && texte(x.i, 40) && texte(x.d, 16000)) || (c.avis != null && !texte(c.avis, 3000)) || (c.rappel != null && !(Number.isInteger(c.rappel.a) && c.rappel.a > 0 && c.rappel.a < Date.now() + 864e5 && texte(c.rappel.m, 3000)))) return rep(400, { erreur: 'format' });
       r = await carnet.echanger(c);
       if (r?.plein) return rep(507, { erreur: 'plein' });
     } else if (chemin === '/abonner') {

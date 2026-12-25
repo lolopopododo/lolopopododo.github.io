@@ -66,6 +66,7 @@ header{padding:12px 0 14px}
 </section>
 <section id="t-bebe" hidden>
 <form id="cfg" class="card"><h2>Bébé</h2><label class="ln">Prénom<input id="c-nom" maxlength="40" autocomplete="off"></label><label class="ln">Naissance<input id="c-nais" type="date"></label><label>Soins de chaque jour<input id="c-soins"><small>Séparez-les par des virgules.</small></label><button class="go">Enregistrer</button></form>
+<form class="card" id="rappel" novalidate><h2>Rappel des repas</h2><p id="r-etat" role="status"></p><label for="r-h">Un repas toutes les</label><div class="step"><button type="button" id="r-m" aria-label="Moins 15 minutes">−</button><input id="r-h" autocomplete="off" maxlength="8" placeholder="3 h 00"><button type="button" id="r-p" aria-label="Plus 15 minutes">+</button></div><p class="warn" id="r-err" role="alert" hidden></p><button class="go" id="r-ok">Activer le rappel</button><button type="button" id="r-non" style="width:100%;margin-top:8px" hidden>Arrêter le rappel</button><p id="r-avis" style="margin-top:10px" hidden></p></form>
 <div class="card" id="partage" hidden><h2>Carnet partagé</h2><p id="p-etat" role="status"></p><p id="p-rep"></p><div class="duo"><button id="p-inv">Inviter l'autre parent</button><button id="p-avis">Activer les notifications</button></div><div class="duo" style="margin-top:8px"><button id="p-autre">J'ai reçu une invitation</button><button id="p-quit">Quitter le partage</button></div></div>
 <div class="card"><h2>Couleurs</h2><div class="tri" id="th" role="group" aria-label="Couleurs"></div></div>
 <div class="card"><h2>Sauvegarde</h2><p id="ou"></p>
@@ -129,6 +130,9 @@ const I={sein:'<path d="M16 27C8 20 4 16 4 11a6 6 0 0 1 12-1 6 6 0 0 1 12 1c0 5-
 CO={sein:'feed',bib:'feed',tire:'feed',couche:'nappy',dodo:'sleep',temp:'care',med:'care',soin:'care',note:'care',mes:'care'},ico=k=>`<svg class="ic" style="color:var(--${CO[k]})" viewBox="0 0 32 32" aria-hidden="true">${I[k]}</svg>`;
 $('tiles').innerHTML=[['sein','f'],['bib','f'],['couche','n'],['dodo','s']].map(([k,c])=>`<button data-k="${k}"><svg class="${c}" viewBox="0 0 32 32" aria-hidden="true">${I[k]}</svg><span>${N[k]}</span><small id="l-${k}"></small></button>`).join('');
 $('tabs').innerHTML=[['jour',"Aujourd'hui"],['tend','Suivi'],['bebe','Bébé']].map(([k,n])=>`<button data-t="${k}">${n}</button>`).join('');
+/* prochain repas : écart choisi par les parents (cfg.repas, en minutes), compté depuis le début du dernier repas. Deux prises à moins de 30 min d'écart, un sein puis l'autre, font un seul repas. */
+const ecart=x=>Number.isInteger(x)&&x>=30&&x<=720?x:null;
+const prochain=()=>{const r=ecart(cfg.repas);if(!r)return null;const now=Date.now(),L=all().filter(e=>(e.k==='sein'||e.k==='bib')&&e.t<=now&&e.t>now-1728e5).sort((a,b)=>b.t-a.t);if(!L.length)return null;let e=L[0];for(const p of L.slice(1)){if(e.t-Math.max(p.t,p.end||0)>18e5)break;e=p}return{debut:e.t,a:e.t+r*6e4}};
 /* ce que dit bébé, en haut de l'écran */
 const parle=()=>{const now=Date.now(),today=day===key(now),S=stats(day),R=running(),D=R.find(e=>e.k==='dodo'),T=R.find(e=>e.k==='sein'),L=last(e=>e.k==='sein'||e.k==='bib'),n=(x,m)=>x+' '+m+(x>1&&m!=='repas'?'s':''),cote=e=>e.side==='D'?'à droite':'à gauche';
 const bilan=[S.feeds&&n(S.feeds,'repas'),S.nap&&n(S.nap,'couche'),S.z>=6e4&&dur(S.z)+' de dodo'].filter(Boolean).join(', '),repas=L?'Dernier repas il y a '+dur(now-L.t)+'.':'';let a,b='';
@@ -138,6 +142,7 @@ else if(T){a='Je tète '+cote(T);b='Depuis '+hm(T.t)+'.'}
 else if(L){a="J'ai mangé il y a "+dur(now-L.t);b=(L.k==='sein'?'Tétée '+cote(L):'Biberon de '+(L.ml??'?')+' ml')+', à '+hm(L.t)+'.'}
 else{a='Bonjour !';b="Touchez un bouton pour noter mon premier repas."}
 const lie=x=>esc(x).replace(/(\d) (?=[\dhm]|repas|couche)/g,'$1\u00a0').replace(/h (?=\d)/g,'h\u00a0');/* une durée n'est jamais coupée en fin de ligne */
+if(today){const p=prochain(),q=p&&!T&&(now<p.a?'Prochain repas vers '+hm(p.a)+'.':"C'est l'heure de manger.");if(q&&now>=p.a&&!D){b=a+', à '+hm(L.t)+'.';a=q.slice(0,-1)}else if(q)b+=' '+q}
 $('dit').innerHTML=`<b>${lie(a)}</b><small>${lie(b)}</small>${today&&bilan?`<small id="bilan">Aujourd'hui : ${lie(bilan)}.</small>`:''}`;
 const dort=today&&!!D;$('coeur').innerHTML='<path d="M40 70C18 53 8 43 8 28a17 17 0 0 1 32-7 17 17 0 0 1 32 7c0 15-10 25-32 42z" fill="var(--feed)"/><g fill="#ffd3d3" opacity=".75"><circle cx="21" cy="40" r="4"/><circle cx="59" cy="40" r="4"/></g>'+(dort?'<g fill="none" stroke="#4b3440" stroke-width="3" stroke-linecap="round"><path d="M22 32q5 5 10 0M48 32q5 5 10 0M36 43q4 3 8 0"/></g>':'<g fill="#4b3440"><circle cx="28" cy="32" r="3.300"/><circle cx="52" cy="32" r="3.300"/></g><path d="M34 41q6 6 12 0" fill="none" stroke="#4b3440" stroke-width="3" stroke-linecap="round"/>')};
 /* la journée sur quatre fils de six heures : chaque saisie y est accrochée à son heure, les dodos sont posés dessus */
@@ -181,10 +186,18 @@ if(tab==='jour'){parle();{const S=stats(day),td2=day===td,ago=k=>{const e=last(e
 $('run').innerHTML=running().map(e=>`<div><b data-run="${+e.t}" data-n="${e.k==='dodo'?'Dodo':'Tétée '+(e.side==='D'?'droite':'gauche')}"></b>${e.k==='sein'?`<button data-sw="${esc(e.id)}">Changer</button>`:''}<button data-stop="${esc(e.id)}">${e.k==='dodo'?'Réveil':'Terminer'}</button></div>`).join('');tick();
 const E=evs(day);fils();$('care').innerHTML=(cfg.care||DEF).map(n=>{const d=E.find(e=>e.k==='soin'&&e.name===n);return`<button data-care="${esc(n)}" aria-pressed="${!!d}">${d?'✓ ':''}${esc(n)}</button>`}).join('');
 $('list').innerHTML=E.length?E.slice().reverse().map(e=>{const[a,b]=desc(e);return`<button data-ev="${esc(e.id)}"><b>${hm(e.t)}</b>${ico(e.k)}<span>${esc(a)}${e.txt&&!['note','med'].includes(e.k)?`<br><small>${esc(e.txt)}</small>`:''}</span><b>${esc(b)}</b></button>`}).join(''):`<p>Rien de noté ce jour. Touchez un bouton ci-dessus pour commencer.</p>`}
-if(tab==='bebe')$('th').innerHTML=[['auto','Automatique'],['jour','Jour'],['nuit','Nuit']].map(([v,n])=>`<button data-th="${v}" aria-pressed="${v===theme.lire()}">${n}</button>`).join('');
+if(tab==='bebe')peindreRappel();if(tab==='bebe')$('th').innerHTML=[['auto','Automatique'],['jour','Jour'],['nuit','Nuit']].map(([v,n])=>`<button data-th="${v}" aria-pressed="${v===theme.lire()}">${n}</button>`).join('');
 if(tab==='tend'){$('span').innerHTML=[7,14].map(n=>`<button data-span="${n}" aria-pressed="${n===span}">${n} jours</button>`).join('');const r=n=>fr(Math.round(n*10)/10);
 $('charts').innerHTML=chart('Repas','f',s=>s.feeds,r,'')+chart('Biberons, en ml','f',s=>s.ml,n=>Math.round(n),' ml')+chart('Sommeil, en heures','s',s=>s.z/36e5,r,' h')+chart('Couches','n',s=>s.nap,r,'')}
 if(tab==='tend'){curve();$('ml').innerHTML='<div style="margin-top:14px" id="mlist">'+(Object.entries(mes).sort((a,b)=>a[1].d<b[1].d?1:-1).map(([i,m])=>`<button data-m="${esc(i)}" style="width:100%;text-align:start;margin-bottom:8px">${new Date(start(m.d)).toLocaleDateString('fr-FR')}<br><span style="font-weight:400">${[m.kg&&fr(m.kg)+' kg',m.cm&&fr(m.cm)+' cm',m.pc&&'tête '+fr(m.pc)+' cm'].filter(Boolean).join(', ')}</span></button>`).join('')||'<p>Poids, taille et périmètre crânien apparaîtront ici.</p>')+'</div>'}};
+/* réglage du rappel */
+const lireH=s=>{s=String(s).trim().toLowerCase();const m=/^(\d{1,2})\s*(?:h|:)\s*(\d{1,2})?(?:\s*min)?$/.exec(s);if(m)return+m[2]>59?null:m[1]*60+ +(m[2]||0);return/^\d{1,2}(?:[.,]\d+)?$/.test(s)?Math.round(num(s)*60):null},ecrireH=n=>Math.floor(n/60)+' h '+p2(n%60);
+const peindreRappel=()=>{const r=ecart(cfg.repas),p=prochain(),now=Date.now(),A=Partage.avis();if(document.activeElement!==$('r-h')&&$('r-h').dataset.lu!==String(r)){$('r-h').value=r?ecrireH(r):'';$('r-h').dataset.lu=String(r)}
+$('r-etat').textContent=!r?"Choisissez l'écart entre deux repas. L'application prévient quand il est l'heure.":!p?'Rappel activé. Il partira après le prochain repas noté.':now<p.a?'Rappel activé : prochain repas vers '+hm(p.a)+'.':"C'est l'heure de manger. Le rappel suivant partira après le prochain repas noté.";
+$('r-ok').textContent=r?'Enregistrer':'Activer le rappel';$('r-non').hidden=!r;$('r-avis').hidden=!r||A==='oui';$('r-avis').textContent=A==='non'?"Pour être prévenu sur ce téléphone, touchez « Activer les notifications » dans « Carnet partagé ».":"Sur ce téléphone, l'heure du prochain repas s'affiche dans l'application, sans notification."};
+const pasH=n=>{const v=lireH($('r-h').value),x=v===null?180:Math.min(720,Math.max(30,v+n));$('r-h').value=ecrireH(x);$('r-err').hidden=true};$('r-m').onclick=()=>pasH(-15);$('r-p').onclick=()=>pasH(15);
+$('rappel').addEventListener('submit',e=>{e.preventDefault();const v=ecart(lireH($('r-h').value));if(!v){$('r-err').textContent='Indiquez un écart entre 30 min et 12 h, par exemple 3 h ou 2 h 30.';$('r-err').hidden=false;return}$('r-err').hidden=true;document.activeElement?.blur();$('r-h').dataset.lu='';cfg={...cfg,repas:v};local();render();toast('Un repas toutes les '+ecrireH(v))});
+$('r-non').onclick=()=>{const v=cfg.repas;delete cfg.repas;$('r-err').hidden=true;local();render();toast('Rappel arrêté',()=>{cfg={...cfg,repas:v};local();render()})};
 const fillCfg=()=>{if($('cfg').contains(document.activeElement))return;$('c-nom').value=cfg.name||'';$('c-nais').value=cfg.birth||'';$('c-soins').value=(cfg.care||DEF).join(', ')};
 
 /* fiche de saisie : sheet={k,id,v} */
@@ -258,7 +271,7 @@ $('frm').addEventListener('submit',e=>{e.preventDefault();save()});
 $('x').onclick=close;$('dlg').addEventListener('cancel',()=>sheet=null);$('dlg').addEventListener('click',e=>{if(e.target===$('dlg'))close()});
 const go=n=>{const k=shift(day,n);if(k<=key(Date.now())){fermerBulle();day=k;render()}};
 $('prev').onclick=()=>go(-1);$('next').onclick=()=>go(1);
-$('cfg').addEventListener('submit',e=>{e.preventDefault();if($('c-nais').value>key(Date.now()))return toast('La date de naissance est dans le futur.');cfg={name:$('c-nom').value.trim(),birth:$('c-nais').value,care:[...new Set($('c-soins').value.split(',').map(s=>s.trim()).filter(Boolean))]};local();document.activeElement?.blur();tab='jour';render();scrollTo(0,0);toast('Enregistré')});
+$('cfg').addEventListener('submit',e=>{e.preventDefault();if($('c-nais').value>key(Date.now()))return toast('La date de naissance est dans le futur.');cfg={...cfg,name:$('c-nom').value.trim(),birth:$('c-nais').value,care:[...new Set($('c-soins').value.split(',').map(s=>s.trim()).filter(Boolean))]};local();document.activeElement?.blur();tab='jour';render();scrollTo(0,0);toast('Enregistré')});
 /* copie de sauvegarde et installation */
 $('bk').onclick=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify({app:'carnet-bebe',v:1,days,mes,cfg})],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download='lolo-popo-dodo-'+key(Date.now())+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)};
 $('rs').onclick=()=>$('bf').click();
@@ -272,14 +285,14 @@ const cleanM=m=>{if(!m||!JOUR.test(m.d))return null;const r={d:m.d,kg:fin(m.kg),
 $('bf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const was=JSON.stringify({days,mes,cfg});try{const j=JSON.parse(await f.text());if(j?.app!=='carnet-bebe'||!j.days||typeof j.days!=='object')throw 0;const has=new Set(all().map(e=>e.id));
 for(const[k,x]of Object.entries(j.days))if(JOUR.test(k)){const E={...(days[k]?.e||{})};for(const[i,o]of Object.entries(x?.e||{})){if(!ID.test(i)||has.has(i)||i in E)continue;const v=o===null?null:clean(i,o);if(v||o===null)E[i]=v}days[k]={d:k,e:E}}
 for(const[i,m]of Object.entries(j.mes||{})){const v=cleanM(m);if(v&&ID.test(i))mes[i]??=v}
-if(!cfg.name&&!cfg.birth&&j.cfg)cfg={name:str(j.cfg.name,40)||'',birth:JOUR.test(j.cfg.birth)?j.cfg.birth:'',care:Array.isArray(j.cfg.care)?j.cfg.care.map(String):DEF};local();fillCfg();render();toast('Copie ajoutée au carnet',()=>{const a=JSON.parse(was);for(const k in days)for(const i in days[k].e)if(!(i in(a.days[k]?.e||{})))(a.days[k]??={d:k,e:{}}).e[i]=null;for(const i in mes)if(!a.mes[i])Partage.supprimer('m'+i);({days,mes,cfg}=a);local();fillCfg();render()})}catch{({days,mes,cfg}=JSON.parse(was));toast("Ce fichier n'est pas une copie du carnet.")}};
+if(!cfg.name&&!cfg.birth&&j.cfg)cfg={name:str(j.cfg.name,40)||'',birth:JOUR.test(j.cfg.birth)?j.cfg.birth:'',care:Array.isArray(j.cfg.care)?j.cfg.care.map(String):DEF,...(ecart(j.cfg.repas)?{repas:j.cfg.repas}:{})};local();fillCfg();render();toast('Copie ajoutée au carnet',()=>{const a=JSON.parse(was);for(const k in days)for(const i in days[k].e)if(!(i in(a.days[k]?.e||{})))(a.days[k]??={d:k,e:{}}).e[i]=null;for(const i in mes)if(!a.mes[i])Partage.supprimer('m'+i);({days,mes,cfg}=a);local();fillCfg();render()})}catch{({days,mes,cfg}=JSON.parse(was));toast("Ce fichier n'est pas une copie du carnet.")}};
 let ask;addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;$('ib').hidden=false;$('it').hidden=true});$('ib').onclick=()=>ask?.prompt();
 if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)$('inst').hidden=true;
 if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 /* ce que le carnet partagé peut lire et écrire */
-window.Carnet={lire:()=>({days,mes,cfg}),poser:(d,m,c)=>{days=d;mes=m;cfg=c;local();fillCfg();render()},saisie:clean,mesure:cleanM,
-fiche:c=>c&&typeof c==='object'?{name:str(c.name,40)||'',birth:JOUR.test(c.birth)?c.birth:'',care:Array.isArray(c.care)?c.care.map(x=>String(x).slice(0,80)).slice(0,30):DEF}:null,
+window.Carnet={rappel:()=>{const p=prochain();return p&&{a:p.a,t:(cfg.name||'Bébé')+" : c'est l'heure de manger",b:'Dernier repas à '+hm(p.debut)+', il y a '+dur(p.a-p.debut)+'.',g:'repas'}},peindreRappel,lire:()=>({days,mes,cfg}),poser:(d,m,c)=>{days=d;mes=m;cfg=c;local();fillCfg();render()},saisie:clean,mesure:cleanM,
+fiche:c=>c&&typeof c==='object'?{name:str(c.name,40)||'',birth:JOUR.test(c.birth)?c.birth:'',care:Array.isArray(c.care)?c.care.map(x=>String(x).slice(0,80)).slice(0,30):DEF,...(ecart(c.repas)?{repas:c.repas}:{})}:null,
 idOk:i=>ID.test(i),jourOk:k=>JOUR.test(k),heure:hm,moment:t=>(key(t)===key(Date.now())?'':new Date(t).toLocaleDateString('fr-FR',{day:'numeric',month:'short'})+' à ')+hm(t),dire:m=>toast(m),
 titre:(t,v)=>t==='e'?desc(v).filter(Boolean).join(' : '):t==='m'?'Mesure : '+[v.kg&&fr(v.kg)+' kg',v.cm&&fr(v.cm)+' cm',v.pc&&'tête '+fr(v.pc)+' cm'].filter(Boolean).join(', '):'Fiche de bébé'};
 /* démarrage */

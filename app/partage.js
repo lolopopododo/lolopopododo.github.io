@@ -28,7 +28,7 @@ const appel=async(chemin,corps,k=K,vite)=>{const t=JSON.stringify(corps),r=await
 const plat=()=>{const{days,mes,cfg}=Carnet.lire(),P={};
 for(const k of Object.keys(days).sort())for(const[i,o]of Object.entries(days[k]?.e||{})){const v=o&&Carnet.saisie(i,o);if(o&&!v)continue;if(v||!P['e'+i]?.v)P['e'+i]={t:'e',i,k,v:v||null}}
 for(const[i,m]of Object.entries(mes)){const v=Carnet.mesure(m);if(v)P['m'+i]={t:'m',i,v}}
-if(cfg.name||cfg.birth||cfg.care)P.c={t:'c',i:'c',v:Carnet.fiche(cfg)};return P};
+if(cfg.name||cfg.birth||cfg.care||cfg.repas)P.c={t:'c',i:'c',v:Carnet.fiche(cfg)};return P};
 const marque=p=>p.v?empreinte(JSON.stringify([p.k||'',p.v])):'x';
 
 /* repère ce qui a changé sur ce téléphone depuis la dernière fois */
@@ -54,7 +54,9 @@ const echanger=async vite=>{if(!S||!SERVEUR)return;if(occupe){encore=true;return
 for(let tour=0;tour<400&&S;tour++){const P=plat();examiner(P);garder();
 const L=Object.entries(S.meta).filter(([,m])=>m[2]).slice(0,LOT).map(([c,m])=>({c,m:[...m],p:P[c]||{t:c[0],i:c.slice(1),v:null}}));
 const fiches=await Promise.all(L.map(async x=>{const i=await cacher(x.c);return{i,d:await chiffrer({...x.p,u:x.m[0]},i)}}));
-const r=await appel('/echanger',{depuis:S.n,appareil:S.appareil,fiches,avis:await annonce(L)},K,vite);if(!S)return;
+/* rappel de repas : le serveur ne connaît que l'heure d'envoi, le texte est chiffré */
+const R=Carnet.rappel(),rappel=R?{a:R.a,m:await chiffrer({t:R.t.slice(0,120),b:R.b,g:R.g},'avis')}:null;
+const r=await appel('/echanger',{depuis:S.n,appareil:S.appareil,fiches,avis:await annonce(L),rappel},K,vite);if(!S)return;
 if(r.ok){S.n=r.n;for(const x of L){const m=S.meta[x.c];if(m){m[3]=1;if(m[0]===x.m[0]&&m[1]===x.m[1])m[2]=0}if(x.p.v)titres[x.c]=Carnet.titre(x.p.t,x.p.v)}garder();etat='';quand=Date.now();if(!Object.values(S.meta).some(m=>m[2]))break}
 else{const recu=[];for(const f of r.fiches)try{recu.push(await dechiffrer(f.d,f.i))}catch{}
 const n0=S.n;examiner(plat());const D=structuredClone(Carnet.lire());D.change=false;for(const x of recu)recevoir(x,null,D);if(S.n===n0)S.n=r.n;if(D.change)Carnet.poser(D.days,D.mes,D.cfg);garder()}}
@@ -77,7 +79,7 @@ if(!inv&&!nouveau)throw Object.assign(Error(),{nouveau:true});
 const code=inv||b64(crypto.getRandomValues(new Uint8Array(32))),k=await cles(code),appareil=b64(crypto.getRandomValues(new Uint8Array(12)));
 try{if(!inv)await appel('/ouvrir',{activation:act[0]},k);await appel('/echanger',{depuis:0,appareil,fiches:[]},k)}catch(e){throw Error(e.code===429?'Trop d\'essais. Réessayez dans une heure.':e.motif==='complet'?'Tous les carnets partagés sont déjà utilisés.':e.code===403?"Ce code ne peut pas être utilisé. Pour rejoindre l'autre parent, collez tout son message d'invitation.":e.code===401?"Ce code n'est pas reconnu.":'Pas de connexion. Réessayez dans un instant.')}
 if(S){if(S.code===code)throw Error('Ce téléphone est déjà dans ce carnet partagé.');/* changement de carnet : l'ancien n'envoie plus rien ici */appel('/abonner',{appareil:S.appareil,abo:null}).catch(()=>{})}
-K=k;titres={};S={repere:repere(k),code,appareil,nom:nom.trim().slice(0,20),n:0,avis:0,meta:{}};await coffre(k.aes).catch(()=>{});const P=plat();examiner(P,true);
+K=k;titres={};S={fiche2:1,repere:repere(k),code,appareil,nom:nom.trim().slice(0,20),n:0,avis:0,meta:{}};await coffre(k.aes).catch(()=>{});const P=plat();examiner(P,true);
 if(inv&&S.meta.c)S.meta.c=[0,S.meta.c[1],0,0];/* la fiche du bébé déjà partagée l'emporte */for(const[c,p]of Object.entries(P))if(p.v)titres[c]=Carnet.titre(p.t,p.v);garder();await echanger()};
 const repere=k=>{const n=empreinte(k.jeton).toUpperCase().replace(/[^A-Z0-9]/g,'');return n.slice(-4)};
 const inviter=async()=>{const t=`Rejoins le carnet de bébé sur Lolo Popo Dodo.\n1. Installe l'application : https://lolopopododo.github.io\n2. Copie tout ce message.\n3. Ouvre l'application par son icône, onglet Bébé, « J'ai reçu une invitation », puis « Coller l'invitation ».\n\nLOLO-${vers32(S.code)}`;
@@ -90,9 +92,9 @@ const demander=()=>{fenetre('Carnet partagé',`<form id="pf"><p>Copiez d'abord t
 let nouveau=false;$('p-code').addEventListener('input',()=>{nouveau=false;$('p-err').hidden=true;$('pf').querySelector('.go').textContent='Rejoindre'});
 $('p-coller').onclick=async()=>{try{$('p-code').value=await navigator.clipboard.readText();$('p-code').dispatchEvent(new Event('input'));if(!invitation($('p-code').value))throw 0;$('p-nom').focus()}catch{$('p-err').textContent="L'invitation n'a pas été trouvée. Copiez tout le message reçu, puis appuyez longuement dans la case « Invitation ou code » pour le coller.";$('p-err').hidden=false}};
 $('pf').addEventListener('submit',async e=>{e.preventDefault();const b=$('pf').querySelector('.go');if(b.disabled)return;b.disabled=true;b.textContent='Un instant…';$('p-err').hidden=true;try{await entrer($('p-code').value,$('p-nom').value,nouveau);D.close();Carnet.dire(Carnet.lire().cfg.name?'Vous êtes dans le carnet de '+Carnet.lire().cfg.name:'Carnet partagé')}catch(x){if(x.nouveau){nouveau=true;$('p-err').textContent="Ce code ouvre un nouveau carnet vide. Si l'autre parent vous a invité, collez plutôt son message : sinon, vous ne serez pas dans le même carnet.";$('p-err').hidden=false;b.disabled=false;b.textContent='Ouvrir un nouveau carnet';return}$('p-err').textContent=x.code||!x.message?'Une erreur est survenue. Réessayez.':x.message;$('p-err').hidden=false}b.disabled=false;b.textContent='Rejoindre';peindre()})};
-const peindre=()=>{const z=$('partage'),l=$('pcode');if(!z)return;l.hidden=!SERVEUR||!!S;/* premier lancement : l'invitation passe en haut */const{cfg}=Carnet.lire();if(!cfg.name&&!cfg.birth)$('cfg').before(l);else $('partage').before(l);if(S)$('p-rep').textContent='Repère du carnet : '+S.repere+'. Il doit être le même chez l\'autre parent.';z.hidden=!S;$('ou').textContent=S?'Gardez une copie de temps en temps, par précaution.':'Gardez une copie de temps en temps : tout est sur ce téléphone et nulle part ailleurs.';if(!S)return;
+const peindre=()=>{const z=$('partage'),l=$('pcode');if(!z)return;if(!S)Carnet.peindreRappel();l.hidden=!SERVEUR||!!S;/* premier lancement : l'invitation passe en haut */const{cfg}=Carnet.lire();if(!cfg.name&&!cfg.birth)$('cfg').before(l);else $('partage').before(l);if(S)$('p-rep').textContent='Repère du carnet : '+S.repere+'. Il doit être le même chez l\'autre parent.';z.hidden=!S;$('ou').textContent=S?'Gardez une copie de temps en temps, par précaution.':'Gardez une copie de temps en temps : tout est sur ce téléphone et nulle part ailleurs.';if(!S)return;
 const n=Object.values(S.meta).filter(m=>m[2]).length;$('p-etat').textContent=etat==='code'?"Ce carnet partagé n'existe plus. Vos saisies restent sur ce téléphone.":etat==='plein'?'Le carnet partagé est plein. Vos saisies restent sur ce téléphone.':etat==='attente'?`Pas de connexion. ${n?n+(n>1?' changements partiront':' changement partira')+' dès':'Mise à jour dès'} le retour du réseau.`:quand?'À jour à '+Carnet.heure(quand)+'.':'Mise à jour…';$('p-etat').className=etat==='code'||etat==='plein'?'warn':'';
-$('p-avis').textContent=S.avis?'Couper les notifications':'Activer les notifications'};
+$('p-avis').textContent=S.avis?'Couper les notifications':'Activer les notifications';Carnet.peindreRappel()};
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
 if(b.id==='pcode'||b.id==='p-autre')demander();else if(b.id==='p-inv')inviter();else if(b.id==='p-avis')S.avis?couperAvis():activerAvis();
 else if(b.id==='p-quit')fenetre('Quitter le partage ?','<p>Ce téléphone garde toutes ses saisies, mais ne recevra plus celles de l\'autre parent.</p><button class="go" id="p-oui">Quitter le partage</button>');else if(b.id==='p-oui'){D.close();quitter()}});
@@ -100,8 +102,9 @@ else if(b.id==='p-quit')fenetre('Quitter le partage ?','<p>Ce téléphone garde 
 window.Partage={
 change:()=>{if(!S)return;const f=lireS();if(f?.code===S.code&&f.n>S.n)S=f;examiner(plat());garder();prevoir(1200)},
 supprimer:c=>{if(!S)return;const m=S.meta[c];if(m?.[3])S.meta[c]=[Math.max(Date.now(),m[0]+1),'x',1,1];else delete S.meta[c]},
-peindre,
-demarrer:async()=>{S=SERVEUR?lireS():null;peindre();if(!S)return;for(const[c,p]of Object.entries(plat()))if(p.v)titres[c]=Carnet.titre(p.t,p.v);
+peindre,avis:()=>!S?'sans':S.avis?'oui':'non',
+demarrer:async()=>{S=SERVEUR?lireS():null;peindre();if(!S)return;
+/* les versions d'avant le rappel laissaient de côté cette partie de la fiche : on la relit une fois */if(!S.fiche2){S.fiche2=1;S.n=0;const m=S.meta.c;if(m&&!m[2])m[0]=0;garder()}for(const[c,p]of Object.entries(plat()))if(p.v)titres[c]=Carnet.titre(p.t,p.v);
 try{K=await cles(S.code);S.repere=repere(K);peindre();await coffre(K.aes)}catch{}await echanger();if(S?.avis&&possible()&&Notification.permission==='granted')abonner().catch(()=>{})}};
 document.addEventListener('visibilitychange',()=>{if(!S)return;clearTimeout(minuteur);echanger(document.hidden)});
 addEventListener('online',()=>echanger());

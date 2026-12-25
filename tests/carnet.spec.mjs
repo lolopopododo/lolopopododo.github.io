@@ -268,6 +268,25 @@ test('pendant un dodo, une question avant de noter autre chose', async ({ page }
   await tuile(page, 'bib'); await expect(q).toBeHidden(); await expect(page.locator('#frm')).toBeVisible();
 });
 
+test('rappel des repas : réglage à la main et heure du prochain repas', async ({ page }) => {
+  await page.clock.setSystemTime(new Date(jourLocal(0) + 'T12:00:00+01:00')); await page.reload();
+  const dit = page.locator('#dit'), etat = page.locator('#r-etat'), h = page.locator('#r-h');
+  await tuile(page, 'bib'); await valider(page); await expect(dit).not.toContainText('Prochain');
+  await onglet(page, 'bebe'); await expect(h).toHaveValue(''); await expect(page.locator('#r-non')).toBeHidden();
+  for (const faux of ['', 'abc', '0', '13', '2h75', '<b>']) { await h.fill(faux); await page.click('#r-ok'); await expect(page.locator('#r-err')).toBeVisible(); }
+  for (const [t, v] of [['2,5', '2 h 30'], ['2h30', '2 h 30'], ['4:15', '4 h 15'], ['3 h', '3 h 00'], ['3', '3 h 00']]) { await h.fill(t); await page.click('#r-ok'); await expect(h).toHaveValue(v); await expect(page.locator('#r-err')).toBeHidden(); }
+  await expect(etat).toContainText('vers 15:00'); await expect(page.locator('#r-avis')).toContainText('sans notification'); await largeurOk(page);
+  await page.click('#r-p'); await expect(h).toHaveValue('3 h 15'); await page.click('#r-m'); await expect(h).toHaveValue('3 h 00');
+  // La fiche du bébé et le rechargement gardent le réglage.
+  await page.locator('#cfg .go').click(); await page.reload(); await expect(dit).toContainText('Prochain repas vers 15:00');
+  // Un sein puis l'autre à la suite : un seul repas, compté depuis le début.
+  await page.clock.runFor(20 * 60e3); await tuile(page, 'bib'); await valider(page); await expect(dit).toContainText('Prochain repas vers 15:00');
+  await page.clock.runFor(161 * 60e3); await expect(dit.locator('b')).toHaveText("C'est l'heure de manger"); await expect(dit).toContainText('à 12:20');
+  await tuile(page, 'bib'); await valider(page); await expect(dit).toContainText('Prochain repas vers 18:01');
+  await onglet(page, 'bebe'); await page.click('#r-non'); await expect(h).toHaveValue(''); await annuler(page); await expect(h).toHaveValue('3 h 00');
+  await page.click('#r-non'); await onglet(page, 'jour'); await expect(dit).not.toContainText('Prochain'); expect((await lire(page)).cfg.repas).toBeUndefined();
+});
+
 test('une journée très remplie : aucun logo ne se chevauche', async ({ page }) => {
   await page.evaluate(k => {
     const s = JSON.parse(localStorage.getItem('carnet-bebe')), e = {}, [a, m, j] = k.split('-').map(Number);

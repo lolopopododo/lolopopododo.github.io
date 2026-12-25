@@ -155,3 +155,54 @@ test('l\'autre parent reçoit une notification avec l\'intitulé', async ({ brow
   await expect.poll(vus).toHaveLength(1); expect((await vus())[0]).toMatch(/^Couche : selles \| \d\d:\d\d, par Papa$/);
   srv.close(); await finir(a, b);
 });
+
+test('rappel de repas : envoyé à l\'heure à tous, repoussé par un nouveau repas, texte illisible pour le serveur', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'android-390', 'La réception réelle sur iPhone se vérifie sur le téléphone');
+  const ecdh = createECDH('prime256v1'), pub = ecdh.generateKeys(), auth = randomBytes(16), recus = [], envois = [];
+  const srv = createServer((q, r) => { const m = []; q.on('data', d => m.push(d)).on('end', () => { recus.push({ u: q.url, t: Date.now(), ttl: q.headers.ttl, c: Buffer.concat(m) }); r.writeHead(201).end(); }); });
+  await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
+  const faux = x => p => p.addInitScript(([e, k, s]) => { PushManager.prototype.subscribe = async function (o) { return { endpoint: e, options: o, toJSON: () => ({ endpoint: e, keys: { p256dh: k, auth: s } }) }; }; }, [`http://127.0.0.1:${srv.address().port}/${x}`, pub.toString('base64url'), auth.toString('base64url')]);
+  const a = await telephone(browser, info, 'Lou', faux('a')), b = await telephone(browser, info, 'Autre', faux('b'));
+  a.on('request', r => { if (r.url().includes('/echanger')) envois.push(r.postData()); });
+  await rejoindre(a, ACTIVATION, 'Papa'); await rejoindre(b, await invitation(a), 'Maman');
+  for (const p of [a, b]) { await onglet(p, 'bebe'); await p.click('#p-avis'); await expect(p.locator('#p-avis')).toHaveText('Couper les notifications'); }
+  // Le dernier repas date d'il y a 30 min moins 6 s : avec un écart de 30 min, le rappel doit partir dans 6 s.
+  const repas = s => a.evaluate(s => { const c = Carnet.lire(), t = Date.now() - 18e5 + s * 1000, k = new Date(t).toLocaleDateString('sv-SE'), id = 'r' + t; (c.days[k] ??= { d: k, e: {} }).e[id] = { id, k: 'bib', t, end: null, ml: 60, milk: 'maternel' }; Carnet.poser(c.days, c.mes, c.cfg); return t + 18e5; }, s);
+  await a.fill('#r-h', '0h30'); await a.click('#r-ok'); await expect(a.locator('#r-avis')).toBeHidden();
+  const du = await repas(6); await envoye(a); await synchro(b); await expect(b.locator('#r-h')).toHaveValue('0 h 30'); await expect(b.locator('#r-etat')).toContainText('prochain repas vers');
+  const rappels = () => recus.filter(r => r.ttl === '1800');
+  expect(rappels()).toHaveLength(0);
+  await expect.poll(() => rappels().map(r => r.u).sort(), { timeout: 12000 }).toEqual(['/a', '/b']);
+  for (const r of rappels()) { expect(r.t - du).toBeGreaterThan(-1000); expect(r.t - du).toBeLessThan(3000); }
+  for (const e of envois) for (const mot of ['Lou', 'manger', 'Dernier repas', '"repas"']) expect(e).not.toContain(mot);
+  // Le texte, déchiffré par le téléphone, est le bon.
+  const c = rappels()[0].c, cle = c.subarray(21, 86), hk = (i, s, n, l) => Buffer.from(hkdfSync('sha256', i, s, n, l));
+  const ikm = hk(ecdh.computeSecret(cle), auth, Buffer.concat([Buffer.from('WebPush: info\0'), pub, cle]), 32), sel = c.subarray(0, 16);
+  const d = createDecipheriv('aes-128-gcm', hk(ikm, sel, 'Content-Encoding: aes128gcm\0', 16), hk(ikm, sel, 'Content-Encoding: nonce\0', 12)); d.setAuthTag(c.subarray(-16));
+  const message = Buffer.concat([d.update(c.subarray(86, -16)), d.final()]).subarray(0, -1).toString();
+  const s = await b.context().newCDPSession(b); let id; s.on('ServiceWorker.workerRegistrationUpdated', e => { id = e.registrations.at(-1)?.registrationId ?? id; });
+  await s.send('ServiceWorker.enable'); await expect.poll(() => id).toBeTruthy();
+  await s.send('ServiceWorker.deliverPushMessage', { origin: new URL(b.url()).origin, registrationId: id, data: message });
+  await expect.poll(() => b.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(n => n.title + ' | ' + n.body).join())).toMatch(/^Lou : c'est l'heure de manger \| Dernier repas à \d\d:\d\d, il y a 30 min\.$/);
+  // Une synchronisation de plus ne le renvoie pas ; un repas noté à temps repousse le suivant.
+  await synchro(a); await repas(5); await envoye(a); await onglet(a, 'jour'); await a.click('#tiles [data-k=bib]'); await a.locator('#frm .go').click(); await envoye(a);
+  await a.evaluate(() => { const c = Carnet.lire(); for (const d of Object.values(c.days)) for (const i in d.e) if (i[0] === 'r') { d.e[i] = null; } Carnet.poser(c.days, c.mes, c.cfg); }); await envoye(a);
+  await a.waitForTimeout(6500); expect(rappels()).toHaveLength(2);
+  srv.close(); await finir(a, b);
+});
+
+test('un téléphone resté sur l\'ancienne version retrouve le réglage du rappel après sa mise à jour', async ({ browser }, info) => {
+  const [a, b] = await deux(browser, info); await onglet(a, 'bebe'); await a.fill('#r-h', '3'); await a.click('#r-ok'); await envoye(a); await synchro(b);
+  await expect.poll(async () => (await carnet(b)).cfg.repas).toBe(180);
+  // État laissé par la version 12 : fiche reçue sans le réglage, avec la marque de cette fiche réduite, et notée comme lue.
+  await b.goto('/confidentialite.html');
+  await b.evaluate(() => {
+    const empreinte=s=>{let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)}a=Math.imul(a^a>>>16,2246822507)^Math.imul(b^b>>>13,3266489909);b=Math.imul(b^b>>>16,2246822507)^Math.imul(a^a>>>13,3266489909);return(4294967296*(2097151&b)+(a>>>0)).toString(36)};
+    const c = JSON.parse(localStorage.getItem('carnet-bebe')), p = JSON.parse(localStorage.getItem('carnet-bebe-partage'));
+    delete c.cfg.repas; delete p.fiche2; p.meta.c[1] = empreinte(JSON.stringify(['', { name: c.cfg.name, birth: c.cfg.birth, care: c.cfg.care }]));
+    localStorage.setItem('carnet-bebe', JSON.stringify(c)); localStorage.setItem('carnet-bebe-partage', JSON.stringify(p));
+  });
+  expect((await carnet(b)).cfg.repas).toBeUndefined();
+  await b.goto('/'); await expect.poll(async () => (await carnet(b)).cfg.repas).toBe(180); await envoye(b); await synchro(a);
+  expect((await carnet(a)).cfg.repas).toBe(180); await finir(a, b);
+});

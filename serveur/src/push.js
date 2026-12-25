@@ -24,9 +24,9 @@ async function jeton(endpoint, env) {
   return t + '.' + b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, k, enc.encode(t)));
 }
 
-export const envoyer = async (abo, texte, env) => (await fetch(abo.endpoint, {
+export const envoyer = async (abo, texte, env, ttl = 43200) => (await fetch(abo.endpoint, {
   method: 'POST',
-  headers: { TTL: '43200', Urgency: 'high', 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', Authorization: `vapid t=${await jeton(abo.endpoint, env)}, k=${env.VAPID_PUBLIC}` },
+  headers: { TTL: String(ttl), Urgency: 'high', 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', Authorization: `vapid t=${await jeton(abo.endpoint, env)}, k=${env.VAPID_PUBLIC}` },
   body: await chiffrer(texte, abo.p256dh, abo.auth),
 })).status;
 
