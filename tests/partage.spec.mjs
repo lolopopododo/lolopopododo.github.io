@@ -25,6 +25,8 @@ const deux = async (browser, info, avantB) => {
   await synchro(a); return [a, b];
 };
 const synchro = p => p.evaluate(() => dispatchEvent(new Event('online')));
+// Envoie tout de suite et attend que le serveur ait tout reçu.
+const envoye = async p => { await synchro(p); await expect.poll(() => p.evaluate(() => Object.values(JSON.parse(localStorage.getItem('carnet-bebe-partage')).meta).filter(m => m[2]).length)).toBe(0); };
 const finir = async (...ps) => { for (const p of ps) { expect(p.erreurs).toEqual([]); await p.context().close(); } };
 
 test('sans code, rien n\'est envoyé', async ({ browser }, info) => {
@@ -45,18 +47,18 @@ test('deux parents : réunir, ajouter, modifier, déplacer, supprimer', async ({
   await expect(lignes(a)).toHaveCount(2); await expect(lignes(b)).toHaveCount(2);
   await expect(b.locator('#nom')).toHaveText('Lou');
   await a.click('#tiles [data-k=bib]'); await a.locator('#frm .go').click(); await expect(lignes(a)).toHaveCount(3);
-  await a.waitForTimeout(1600); await synchro(b);
+  await envoye(a); await synchro(b);
   await expect(lignes(b).filter({ hasText: '60 ml' })).toHaveCount(1);
   await lignes(b).filter({ hasText: '60 ml' }).click(); await b.click('[data-step="10"]');
   const hier = await b.evaluate(() => { const d = new Date(Date.now() - 864e5); return d.toLocaleDateString('sv-SE') + 'T10:00'; });
   await b.fill('#f-t', hier); await b.locator('#frm .go').click();
-  await expect(lignes(b)).toHaveCount(2); await b.waitForTimeout(1600); await synchro(a);
+  await expect(lignes(b)).toHaveCount(2); await envoye(b); await synchro(a);
   await expect(lignes(a)).toHaveCount(2); await a.click('#prev'); await expect(lignes(a)).toContainText('70 ml');
-  await lignes(a).click(); await a.click('[data-del]'); await a.waitForTimeout(1600); await synchro(b);
+  await lignes(a).click(); await a.click('[data-del]'); await envoye(a); await synchro(b);
   await b.click('#prev'); await expect(lignes(b)).toHaveCount(0);
-  await onglet(b, 'tend'); await b.click('#addm'); await b.fill('#f-kg', '4,2'); await b.locator('#frm .go').click(); await b.waitForTimeout(1600); await synchro(a);
+  await onglet(b, 'tend'); await b.click('#addm'); await b.fill('#f-kg', '4,2'); await b.locator('#frm .go').click(); await envoye(b); await synchro(a);
   await onglet(a, 'tend'); await expect(a.locator('#mlist button')).toContainText('4,2 kg');
-  await a.locator('#mlist button').click(); await a.click('[data-del]'); await a.waitForTimeout(1600); await synchro(b);
+  await a.locator('#mlist button').click(); await a.click('[data-del]'); await envoye(a); await synchro(b);
   await expect(b.locator('#mlist button')).toHaveCount(0);
   expect(await carnet(a)).toEqual(await carnet(b));
   await finir(a, b);
@@ -70,7 +72,7 @@ test('hors ligne des deux côtés, la modification la plus récente gagne', asyn
   const noter = async (p, t) => { await lignes(p).filter({ hasText: 'Couche : pipi et selles' }).click(); await p.fill('#f-txt', t); await p.locator('#frm .go').click(); };
   await noter(a, 'ancien'); await a.waitForTimeout(30); await noter(b, 'récent'); await couche(a); await couche(b);
   await onglet(a, 'bebe'); await expect(a.locator('#p-etat')).toContainText('retour du réseau'); await onglet(a, 'jour');
-  await rendre(b); await synchro(b); await b.waitForTimeout(600); await rendre(a); await synchro(a);
+  await rendre(b); await envoye(b); await rendre(a); await synchro(a);
   await expect(lignes(a)).toHaveCount(4); await expect(lignes(a).filter({ hasText: 'récent' })).toHaveCount(1);
   await synchro(b); await expect(lignes(b)).toHaveCount(4);
   expect(await carnet(a)).toEqual(await carnet(b));
@@ -81,7 +83,7 @@ test('perdre les données d\'un téléphone n\'efface pas celles de l\'autre', a
   const [a, b] = await deux(browser, info); await expect(lignes(b)).toHaveCount(2);
   await b.evaluate(() => localStorage.setItem('carnet-bebe', '{abîmé')); await b.reload(); await onglet(b, 'jour');
   await expect(lignes(b)).toHaveCount(2);
-  await b.waitForTimeout(1500); await synchro(a); await a.waitForTimeout(500);
+  await envoye(b); await synchro(a); await envoye(a);
   await expect(lignes(a)).toHaveCount(2); await expect(a.locator('#nom')).toHaveText('Lou');
   await onglet(b, 'bebe'); await b.click('#p-quit'); await b.click('#p-oui'); await expect(b.locator('#partage')).toBeHidden();
   await onglet(b, 'jour'); await expect(lignes(b)).toHaveCount(2);
@@ -91,7 +93,7 @@ test('perdre les données d\'un téléphone n\'efface pas celles de l\'autre', a
 test('le serveur ne voit que du contenu chiffré', async ({ browser }, info) => {
   const a = await telephone(browser, info, 'PrénomSecret'), envois = [];
   a.on('request', r => { if (r.url().includes('8787') && r.method() === 'POST') envois.push(r.postData() + JSON.stringify(r.headers())); });
-  await couche(a); await rejoindre(a, ACTIVATION, 'Papa'); await couche(a, 'selles'); await a.waitForTimeout(1600);
+  await couche(a); await rejoindre(a, ACTIVATION, 'Papa'); await couche(a, 'selles'); await envoye(a);
   const code = (await invitation(a)).slice(-43), tout = envois.join('\n');
   expect(envois.length).toBeGreaterThan(2);
   for (const mot of ['PrénomSecret', 'couche', 'pipi', 'selles', 'Papa', code]) expect(tout).not.toContain(mot);
@@ -109,7 +111,7 @@ test('l\'autre parent reçoit une notification avec l\'intitulé', async ({ brow
   }, [`http://127.0.0.1:${srv.address().port}/x`, pub.toString('base64url'), auth.toString('base64url')]));
   await onglet(b, 'bebe'); await b.click('#p-avis'); await expect(b.locator('#p-avis')).toHaveText('Couper les notifications');
   await onglet(b, 'jour'); await couche(a, 'selles'); await expect.poll(() => recus.length).toBe(1);
-  await couche(b); await b.waitForTimeout(1600); expect(recus.length).toBe(1); // pas d'avis pour ses propres saisies
+  await couche(b); await envoye(b); expect(recus.length).toBe(1); // pas d'avis pour ses propres saisies
   const [h, c] = recus[0]; expect(h.authorization).toMatch(/^vapid t=.+, k=.+/);
   const cle = c.subarray(21, 86), hk = (i, s, n, l) => Buffer.from(hkdfSync('sha256', i, s, n, l));
   const ikm = hk(ecdh.computeSecret(cle), auth, Buffer.concat([Buffer.from('WebPush: info\0'), pub, cle]), 32), sel = c.subarray(0, 16);
