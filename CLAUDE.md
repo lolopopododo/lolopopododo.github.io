@@ -19,7 +19,7 @@ Le propriétaire du projet ne programme pas. Parle-lui en français, sans jargon
 - `confidentialite.html` : à compléter avec le propriétaire avant toute diffusion
 - `.github/workflows/pages.yml` : mise en ligne sur GitHub Pages à chaque envoi sur `main`
 
-Les données sont dans `localStorage`, clé `carnet-bebe` : `{days, mes, cfg}`. `days["AAAA-MM-JJ"].e[id]` est une saisie, `null` veut dire supprimée. Un carnet illisible est mis de côté sous `carnet-bebe-secours-…`, jamais écrasé.
+Les données sont dans `localStorage`, clé `carnet-bebe` : `{days, mes, cfg, res}` (`res` : réserves, seul le dernier comptage est gardé, le reste se recalcule d'après les saisies). `days["AAAA-MM-JJ"].e[id]` est une saisie, `null` veut dire supprimée. Un carnet illisible est mis de côté sous `carnet-bebe-secours-…`, jamais écrasé.
 
 Tests : `npm test` (dossier `tests/`, hors de l'application). Serveur local : `npm start`.
 

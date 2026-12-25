@@ -25,9 +25,10 @@ const coffre=v=>new Promise((ok,non)=>{const r=indexedDB.open('lolo-partage',1);
 const appel=async(chemin,corps,k=K,vite)=>{const t=JSON.stringify(corps),r=await fetch(SERVEUR+chemin,{method:'POST',headers:{Authorization:'Bearer '+k.jeton,'Content-Type':'application/json'},body:t,keepalive:!!vite&&t.length<60000,signal:AbortSignal.timeout?.(15000)});const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(Error('serveur'),{code:r.status,motif:j.erreur});return j};
 
 /* carnet du téléphone mis à plat : clé -> {t,i,k,v} */
-const plat=()=>{const{days,mes,cfg}=Carnet.lire(),P={};
+const plat=()=>{const{days,mes,cfg,res}=Carnet.lire(),P={};
 for(const k of Object.keys(days).sort())for(const[i,o]of Object.entries(days[k]?.e||{})){const v=o&&Carnet.saisie(i,o);if(o&&!v)continue;if(v||!P['e'+i]?.v)P['e'+i]={t:'e',i,k,v:v||null}}
 for(const[i,m]of Object.entries(mes)){const v=Carnet.mesure(m);if(v)P['m'+i]={t:'m',i,v}}
+for(const[i,r]of Object.entries(res)){const v=Carnet.reserve(r);if(v)P['r'+i]={t:'r',i,v}}
 if(cfg.name||cfg.birth||cfg.care||cfg.repas)P.c={t:'c',i:'c',v:Carnet.fiche(cfg)};return P};
 const marque=p=>p.v?empreinte(JSON.stringify([p.k||'',p.v])):'x';
 
@@ -37,18 +38,18 @@ if(!p.v&&!m?.[3]){delete S.meta[c];continue}/* supprimé avant d'avoir été par
 S.meta[c]=[debut?1:Math.max(T,(m?.[0]||0)+1),h,1,m?.[3]||0]}
 for(const[c,m]of Object.entries(S.meta))if(!(c in P)&&m[1]!=='x'){/* disparu sans avoir été supprimé : on le redemande au serveur */delete S.meta[c];S.n=0}};
 
-const recevoir=(r,P,D)=>{const c=r.t==='c'?'c':r.t+r.i;let v=null;if(!['e','m','c'].includes(r.t)||!Number.isFinite(r.u)||!Carnet.idOk(r.i))return;
-if(r.v){v=r.t==='e'?Carnet.jourOk(r.k)&&Carnet.saisie(r.i,r.v):r.t==='m'?Carnet.mesure(r.v):Carnet.fiche(r.v);if(!v)return}
+const recevoir=(r,P,D)=>{const c=r.t==='c'?'c':r.t+r.i;let v=null;if(!['e','m','c','r'].includes(r.t)||!Number.isFinite(r.u)||!Carnet.idOk(r.i))return;
+if(r.v){v=r.t==='e'?Carnet.jourOk(r.k)&&Carnet.saisie(r.i,r.v):r.t==='m'?Carnet.mesure(r.v):r.t==='r'?Carnet.reserve(r.v):Carnet.fiche(r.v);if(!v)return}
 const m=S.meta[c],h=marque({k:r.t==='e'?r.k:'',v});
 if(m&&m[1]===h){if(r.u>=m[0]){m[0]=r.u;m[2]=0}m[3]=1;return}
 if(m&&(m[0]>r.u||(m[0]===r.u&&m[1]>h))){m[2]=1;m[3]=1;return}/* la version d'ici est plus récente : elle sera renvoyée */
 S.meta[c]=[r.u,h,0,1];D.change=true;
-if(r.t==='c'){if(v)D.cfg=v}else if(r.t==='m'){if(v)D.mes[r.i]=v;else delete D.mes[r.i]}
+if(r.t==='c'){if(v)D.cfg=v}else if(r.t==='m'){if(v)D.mes[r.i]=v;else delete D.mes[r.i]}else if(r.t==='r'){if(v)D.res[r.i]=v;else delete D.res[r.i]}
 else{for(const k in D.days)if(r.i in(D.days[k].e||{})&&k!==r.k)D.days[k].e[r.i]=null;if(Carnet.jourOk(r.k))(D.days[r.k]??={d:r.k,e:{}}).e[r.i]=v}
 if(v)titres[c]=Carnet.titre(r.t,v)};
 
 const annonce=async L=>{const l=L.filter(x=>x.m[0]>1).map(({c,p,m})=>{const av=titres[c],n=p.v&&Carnet.titre(p.t,p.v);return{t:!p.v?'Supprimé : '+(av||'une saisie'):m[3]&&!/en cours$/.test(av||'en cours')?'Modifié : '+n:n,q:p.t==='e'&&p.v?Carnet.moment(p.v.t):''}});if(!l.length)return null;
-const par=S.nom?'par '+S.nom:'';return chiffrer(l.length===1?{t:l[0].t.slice(0,120),b:[l[0].q,par].filter(Boolean).join(', ')}:{t:l.length+' nouveautés'+(par?' '+par:''),b:l.slice(0,5).map(x=>x.t.slice(0,70)).join('\n')+(l.length>5?'\n…':'')},'avis')};
+const par=S.nom?'par '+S.nom:'',peu=[...new Set(L.filter(x=>x.m[0]>1&&x.p.t==='e'&&x.p.v).map(x=>Carnet.alerteR(x.p.v.k,x.p.v.milk)).filter(Boolean))].join(' ');return chiffrer(l.length===1?{t:l[0].t.slice(0,120),b:[l[0].q,par].filter(Boolean).join(', ')+(peu?'. '+peu:'')}:{t:l.length+' nouveautés'+(par?' '+par:''),b:l.slice(0,5).map(x=>x.t.slice(0,70)).join('\n')+(l.length>5?'\n…':'')+(peu?'\n'+peu:'')},'avis')};
 
 const echanger=async vite=>{if(!S||!SERVEUR)return;if(occupe){encore=true;return}occupe=true;try{K??=await cles(S.code);
 for(let tour=0;tour<400&&S;tour++){const P=plat();examiner(P);garder();
@@ -59,7 +60,7 @@ const R=Carnet.rappel(),rappel=R?{a:R.a,m:await chiffrer({t:R.t.slice(0,120),b:R
 const r=await appel('/echanger',{depuis:S.n,appareil:S.appareil,fiches,avis:await annonce(L),rappel},K,vite);if(!S)return;
 if(r.ok){S.n=r.n;for(const x of L){const m=S.meta[x.c];if(m){m[3]=1;if(m[0]===x.m[0]&&m[1]===x.m[1])m[2]=0}if(x.p.v)titres[x.c]=Carnet.titre(x.p.t,x.p.v)}garder();etat='';quand=Date.now();if(!Object.values(S.meta).some(m=>m[2]))break}
 else{const recu=[];for(const f of r.fiches)try{recu.push(await dechiffrer(f.d,f.i))}catch{}
-const n0=S.n;examiner(plat());const D=structuredClone(Carnet.lire());D.change=false;for(const x of recu)recevoir(x,null,D);if(S.n===n0)S.n=r.n;if(D.change)Carnet.poser(D.days,D.mes,D.cfg);garder()}}
+const n0=S.n;examiner(plat());const D=structuredClone(Carnet.lire());D.change=false;for(const x of recu)recevoir(x,null,D);if(S.n===n0)S.n=r.n;if(D.change)Carnet.poser(D.days,D.mes,D.cfg,D.res);garder()}}
 }catch(e){etat=e.code===401?'code':e.code===507?'plein':'attente'}finally{occupe=false;peindre();if(encore){encore=false;prevoir(300)}}};
 const prevoir=ms=>{clearTimeout(minuteur);minuteur=setTimeout(()=>echanger(),ms)};
 
@@ -79,7 +80,7 @@ if(!inv&&!nouveau)throw Object.assign(Error(),{nouveau:true});
 const code=inv||b64(crypto.getRandomValues(new Uint8Array(32))),k=await cles(code),appareil=b64(crypto.getRandomValues(new Uint8Array(12)));
 try{if(!inv)await appel('/ouvrir',{activation:act[0]},k);await appel('/echanger',{depuis:0,appareil,fiches:[]},k)}catch(e){throw Error(e.code===429?'Trop d\'essais. Réessayez dans une heure.':e.motif==='complet'?'Tous les carnets partagés sont déjà utilisés.':e.code===403?"Ce code ne peut pas être utilisé. Pour rejoindre l'autre parent, collez tout son message d'invitation.":e.code===401?"Ce code n'est pas reconnu.":'Pas de connexion. Réessayez dans un instant.')}
 if(S){if(S.code===code)throw Error('Ce téléphone est déjà dans ce carnet partagé.');/* changement de carnet : l'ancien n'envoie plus rien ici */appel('/abonner',{appareil:S.appareil,abo:null}).catch(()=>{})}
-K=k;titres={};S={fiche2:1,repere:repere(k),code,appareil,nom:nom.trim().slice(0,20),n:0,avis:0,meta:{}};await coffre(k.aes).catch(()=>{});const P=plat();examiner(P,true);
+K=k;titres={};S={fiche2:2,repere:repere(k),code,appareil,nom:nom.trim().slice(0,20),n:0,avis:0,meta:{}};await coffre(k.aes).catch(()=>{});const P=plat();examiner(P,true);
 if(inv&&S.meta.c)S.meta.c=[0,S.meta.c[1],0,0];/* la fiche du bébé déjà partagée l'emporte */for(const[c,p]of Object.entries(P))if(p.v)titres[c]=Carnet.titre(p.t,p.v);garder();await echanger()};
 const repere=k=>{const n=empreinte(k.jeton).toUpperCase().replace(/[^A-Z0-9]/g,'');return n.slice(-4)};
 const inviter=async()=>{const t=`Rejoins le carnet de bébé sur Lolo Popo Dodo.\n1. Installe l'application : https://lolopopododo.github.io\n2. Copie tout ce message.\n3. Ouvre l'application par son icône, onglet Bébé, « J'ai reçu une invitation », puis « Coller l'invitation ».\n\nLOLO-${vers32(S.code)}`;
@@ -104,7 +105,7 @@ change:()=>{if(!S)return;const f=lireS();if(f?.code===S.code&&f.n>S.n)S=f;examin
 supprimer:c=>{if(!S)return;const m=S.meta[c];if(m?.[3])S.meta[c]=[Math.max(Date.now(),m[0]+1),'x',1,1];else delete S.meta[c]},
 peindre,avis:()=>!S?'sans':S.avis?'oui':'non',
 demarrer:async()=>{S=SERVEUR?lireS():null;peindre();if(!S)return;
-/* les versions d'avant le rappel laissaient de côté cette partie de la fiche : on la relit une fois */if(!S.fiche2){S.fiche2=1;S.n=0;const m=S.meta.c;if(m&&!m[2])m[0]=0;garder()}for(const[c,p]of Object.entries(plat()))if(p.v)titres[c]=Carnet.titre(p.t,p.v);
+/* les versions d'avant le rappel et les réserves les laissaient de côté : on relit tout une fois */if(S.fiche2!==2){S.fiche2=2;S.n=0;const m=S.meta.c;if(m&&!m[2])m[0]=0;garder()}for(const[c,p]of Object.entries(plat()))if(p.v)titres[c]=Carnet.titre(p.t,p.v);
 try{K=await cles(S.code);S.repere=repere(K);peindre();await coffre(K.aes)}catch{}await echanger();if(S?.avis&&possible()&&Notification.permission==='granted')abonner().catch(()=>{})}};
 document.addEventListener('visibilitychange',()=>{if(!S)return;clearTimeout(minuteur);echanger(document.hidden)});
 addEventListener('online',()=>echanger());

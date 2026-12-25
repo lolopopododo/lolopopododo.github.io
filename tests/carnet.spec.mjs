@@ -303,6 +303,7 @@ test('fenêtres : aucun bouton ni champ n\'en touche un autre, même sur un peti
     for (const k of ['sein', 'bib', 'couche', 'dodo']) { await tuile(page, k); expect([w, k, await serres()]).toEqual([w, k, []]); if (await page.locator('#more').count()) { await page.click('#more summary'); expect([w, k + ' déplié', await serres()]).toEqual([w, k + ' déplié', []]); } await page.click('#x'); }
     await page.click('#plus'); expect(await serres()).toEqual([]); await page.click('#x');
     for (const k of ['temp', 'med', 'tire', 'note', 'mes']) { await autre(page, k); expect([w, k, await serres()]).toEqual([w, k, []]); await page.click('#x'); }
+    await onglet(page, 'tend'); await page.click('#addr'); expect(await serres()).toEqual([]); for (const n of ['Couches', 'Lait en poudre', "Bouteilles d'eau", 'Autre chose']) { await page.locator('#frm button', { hasText: n }).click(); expect([w, n, await serres()]).toEqual([w, n, []]); await page.click('#x'); await page.click('#addr'); } await page.click('#x'); await onglet(page, 'jour');
     await page.click('#prev'); for (const k of ['sein', 'bib', 'couche', 'dodo', 'tire', 'temp', 'med', 'note', 'soin']) { await page.locator(`#list [data-ev=${k}]`).click(); expect([w, 'modifier ' + k, await serres()]).toEqual([w, 'modifier ' + k, []]); await page.click('#x'); }
   }
 });
@@ -312,6 +313,51 @@ test('minuit passé pendant un dodo : le premier geste compte déjà pour le nou
   await tuile(page, 'dodo'); await page.click('[data-go]'); await page.clock.runFor(72e3); // 00:00:02, avant le rafraîchissement de la minute
   await page.locator('[data-care=Bain]').click(); await expect(page.locator('#veille')).toBeVisible(); await page.click('#v-oui');
   const s = await lire(page), k = jourLocal(1); expect(Object.values(s.days[k]?.e || {}).map(e => [e.k, new Date(e.t).getMinutes()])).toEqual([['soin', 0]]);
+});
+
+const reserve = async (page, choix, champs) => { await onglet(page, 'tend'); await page.click('#addr'); await page.locator('#frm button', { hasText: choix }).click(); for (const [f, v] of Object.entries(champs)) await page.fill('#f-' + f, v); await page.locator('#frm .go').click(); };
+const rs = (page, nom) => page.locator('.rs', { hasText: nom });
+
+test('réserves : couches décomptées, paquet, alerte, correction, suppression', async ({ page }) => {
+  await page.clock.setSystemTime(new Date(jourLocal(0) + 'T12:00:00+01:00')); await page.reload();
+  await tuile(page, 'couche'); await page.click('[data-quick=pipi]'); await page.clock.runFor(1000); // avant le comptage : ne compte pas
+  await reserve(page, 'Couches', { q: '12', lot: '44', s: '10' });
+  await expect(rs(page, 'Couches')).toContainText('Il en reste 12 couches'); await page.clock.runFor(1000);
+  await onglet(page, 'jour'); await tuile(page, 'couche'); await page.click('[data-quick=selles]'); await expect(page.locator('#toast')).toContainText('Couche enregistrée'); await expect(page.locator('#dit')).not.toContainText('court');
+  await tuile(page, 'couche'); await page.click('[data-quick=pipi]'); await expect(page.locator('#toast')).toContainText('Couches : il en reste 10 couches');
+  await expect(page.locator('#dit [data-res]')).toHaveText('Bientôt à court : Couches (10)'); await largeurOk(page);
+  await annuler(page); await expect(page.locator('#dit')).not.toContainText('court'); // annuler rend la couche
+  await tuile(page, 'couche'); await page.click('[data-quick=pipi]'); await page.click('#dit [data-res]'); await expect(rs(page, 'Couches')).toHaveClass(/bas/);
+  await rs(page, 'Couches').locator('[data-rp]').click(); await expect(rs(page, 'Couches')).toContainText('54 couches'); await expect(rs(page, 'Couches')).not.toHaveClass(/bas/);
+  await annuler(page); await expect(rs(page, 'Couches')).toContainText('10 couches');
+  await rs(page, 'Couches').locator('[data-rm]').click(); await expect(rs(page, 'Couches')).toContainText('9 couches');
+  // Ouvrir puis enregistrer sans rien changer ne fausse pas le compte ; corriger le chiffre repart de là.
+  await rs(page, 'Couches').locator('.nm').click(); await page.fill('#f-s', '3'); await page.locator('#frm .go').click(); await expect(rs(page, 'Couches')).toContainText('9 couches');
+  await rs(page, 'Couches').locator('.nm').click(); await page.fill('#f-q', '1'); await page.locator('#frm .go').click(); await expect(rs(page, 'Couches')).toContainText('1 couche'); await page.clock.runFor(1000);
+  await onglet(page, 'jour'); for (let i = 0; i < 3; i++) { await tuile(page, 'couche'); await page.click('[data-quick=pipi]'); await page.clock.runFor(1000); }
+  await onglet(page, 'tend'); await expect(rs(page, 'Couches')).toContainText("Il n'y en a plus"); await rs(page, 'Couches').locator('[data-rp]').click(); await expect(rs(page, 'Couches')).toContainText('44 couches');
+  await page.reload(); await onglet(page, 'tend'); await expect(rs(page, 'Couches')).toContainText('44 couches');
+  await page.click('#addr'); await expect(page.locator('#frm button', { hasText: 'Couches' })).toHaveCount(0); await page.click('#x');
+  await rs(page, 'Couches').locator('.nm').click(); await page.click('[data-del]'); await expect(page.locator('.rs')).toHaveCount(0); await annuler(page); await expect(rs(page, 'Couches')).toContainText('44 couches');
+});
+
+test('réserves : lait et eau suivis par les biberons, ajout à la main, erreurs, copie', async ({ page, browser }, info) => {
+  await reserve(page, 'Lait en poudre', { q: '1', g: '', p: '5', s: '0,9' }); await expect(page.locator('#err')).toContainText('les deux chiffres');
+  await page.fill('#f-g', '50'); await page.locator('#frm .go').click(); await expect(rs(page, 'Lait')).toContainText('1 boîte'); // 50 g à 5 g pour 100 ml : 1000 ml
+  await reserve(page, "Bouteilles d'eau", { q: '6', lot: '6', l: '1', s: '' }); await expect(rs(page, 'eau').locator('[data-rp]')).toHaveText('+6');
+  await page.clock.runFor(1000); await onglet(page, 'jour');
+  await tuile(page, 'bib'); await page.fill('#f-ml', '200'); await page.click('[data-v=maternel]'); await valider(page); await page.clock.runFor(1000);
+  await onglet(page, 'tend'); await expect(rs(page, 'Lait')).toContainText('Il en reste 1 boîte'); await onglet(page, 'jour');
+  await tuile(page, 'bib'); await page.fill('#f-ml', '200'); await page.click('[data-v=infantile]'); await valider(page); await expect(page.locator('#toast')).toContainText('Lait en poudre : il en reste 0,8 boîte');
+  await onglet(page, 'tend'); await expect(rs(page, 'eau')).toContainText('5,8 bouteilles'); await expect(rs(page, 'eau')).not.toHaveClass(/bas/);
+  const piege = '<img src=x onerror=alert(1)>'; await reserve(page, 'Autre chose', { n: piege, q: '2' }); await expect(rs(page, piege)).toHaveCount(1); expect(await page.locator('#reserves img').count()).toBe(0);
+  await page.click('#addr'); await page.locator('#frm button', { hasText: 'Autre chose' }).click(); for (const [q, m] of [['', 'nom'], ['abc', 'combien'], ['-1', 'combien']]) { if (q) await page.fill('#f-n', 'Liniment'); await page.fill('#f-q', q); await page.locator('#frm .go').click(); await expect(page.locator('#err')).toContainText(m); } await page.click('#x');
+  await reserve(page, 'Lingettes', { q: '3' }); await rs(page, 'Lingettes').locator('[data-rm]').click(); await expect(rs(page, 'Lingettes')).toContainText('Il en reste 2'); await largeurOk(page);
+  // La copie de sauvegarde contient les réserves.
+  await onglet(page, 'bebe'); const [d] = await Promise.all([page.waitForEvent('download'), page.click('#bk')]), copie = JSON.parse(await readFile(await d.path(), 'utf8'));
+  expect(Object.keys(copie.res)).toHaveLength(4); copie.res.faux = { n: 'x', q: 'beaucoup', t: 1 };
+  await page.evaluate(() => localStorage.removeItem('carnet-bebe')); await page.goto('about:blank'); await page.goto('/'); await importer(page, copie);
+  await onglet(page, 'tend'); await expect(page.locator('.rs')).toHaveCount(4); await expect(rs(page, 'eau')).toContainText('5,8 bouteilles'); await expect(rs(page, 'Lait')).toContainText('0,8 boîte');
 });
 
 test('une journée très remplie : aucun logo ne se chevauche', async ({ page }) => {

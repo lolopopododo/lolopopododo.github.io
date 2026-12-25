@@ -206,3 +206,18 @@ test('un téléphone resté sur l\'ancienne version retrouve le réglage du rapp
   await b.goto('/'); await expect.poll(async () => (await carnet(b)).cfg.repas).toBe(180); await envoye(b); await synchro(a);
   expect((await carnet(a)).cfg.repas).toBe(180); await finir(a, b);
 });
+
+test('réserves partagées : même chiffre chez les deux parents, même après une mise à jour tardive', async ({ browser }, info) => {
+  const [a, b] = await deux(browser, info), r = p => p.locator('.rs', { hasText: 'Couches' });
+  await onglet(a, 'tend'); await a.click('#addr'); await a.locator('#frm button', { hasText: 'Couches' }).click(); await a.fill('#f-q', '20'); await a.fill('#f-lot', '30'); await a.locator('#frm .go').click(); await envoye(a);
+  await synchro(b); await onglet(b, 'tend'); await expect(r(b)).toContainText('20 couches');
+  // Chacun note une couche en même temps : les deux comptent.
+  await onglet(a, 'jour'); await onglet(b, 'jour'); await couche(a); await couche(b); await envoye(a); await envoye(b); await synchro(a);
+  for (const p of [a, b]) { await onglet(p, 'tend'); await expect(r(p)).toContainText('18 couches'); }
+  await r(b).locator('[data-rp]').click(); await envoye(b); await synchro(a); await expect(r(a)).toContainText('48 couches');
+  // La version 15 avait reçu la réserve sans la connaître.
+  await b.goto('/confidentialite.html'); await b.evaluate(() => { const c = JSON.parse(localStorage.getItem('carnet-bebe')), p = JSON.parse(localStorage.getItem('carnet-bebe-partage')); delete c.res; delete p.meta.rcouche; p.fiche2 = 1; localStorage.setItem('carnet-bebe', JSON.stringify(c)); localStorage.setItem('carnet-bebe-partage', JSON.stringify(p)); });
+  await b.goto('/'); await onglet(b, 'tend'); await expect(r(b)).toContainText('48 couches');
+  await r(a).locator('.nm').click(); await a.click('[data-del]'); await envoye(a); await synchro(b); await expect(r(b)).toHaveCount(0);
+  await finir(a, b);
+});
