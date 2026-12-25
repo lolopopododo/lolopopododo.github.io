@@ -287,6 +287,24 @@ test('rappel des repas : réglage à la main et heure du prochain repas', async 
   await page.click('#r-non'); await onglet(page, 'jour'); await expect(dit).not.toContainText('Prochain'); expect((await lire(page)).cfg.repas).toBeUndefined();
 });
 
+test('fenêtres : aucun bouton ni champ n\'en touche un autre, même sur un petit écran', async ({ page }) => {
+  await page.evaluate(k => {
+    const s = JSON.parse(localStorage.getItem('carnet-bebe')), e = {}, [a, m, j] = k.split('-').map(Number), t = new Date(a, m - 1, j, 9).getTime();
+    for (const [q, o] of Object.entries({ sein: { side: 'G', end: t + 6e5 }, bib: { ml: 90, milk: 'maternel' }, couche: { what: 'deux', color: 'Jaune' }, dodo: { end: t + 36e5 }, tire: { ml: 80 }, temp: { v: 37 }, med: { name: 'Sirop' }, note: { txt: 'x' }, soin: { name: 'Bain' } })) e[q] = { id: q, k: q, t, end: null, ...o };
+    s.days = { [k]: { d: k, e } }; localStorage.setItem('carnet-bebe', JSON.stringify(s));
+  }, jourLocal(-1));
+  const serres = () => page.evaluate(() => { const d = document.querySelector('dialog[open]'), L = [...d.querySelectorAll('button,input,select,textarea,summary,h2')].filter(x => x.checkVisibility()).map(x => [x.textContent.trim().slice(0, 20) || x.id, x.getBoundingClientRect()]), r = [];
+    L.forEach(([a, p], i) => L.slice(i + 1).forEach(([b, q]) => { if (Math.max(p.left - q.right, q.left - p.right, p.top - q.bottom, q.top - p.bottom) < 7.5) r.push(a + ' / ' + b); })); if (d.scrollWidth > d.clientWidth) r.push('déborde'); return r; });
+  const l = page.viewportSize();
+  for (const w of [320, l.width]) {
+    await page.setViewportSize({ width: w, height: l.height }); await page.reload();
+    for (const k of ['sein', 'bib', 'couche', 'dodo']) { await tuile(page, k); expect([w, k, await serres()]).toEqual([w, k, []]); if (await page.locator('#more').count()) { await page.click('#more summary'); expect([w, k + ' déplié', await serres()]).toEqual([w, k + ' déplié', []]); } await page.click('#x'); }
+    await page.click('#plus'); expect(await serres()).toEqual([]); await page.click('#x');
+    for (const k of ['temp', 'med', 'tire', 'note', 'mes']) { await autre(page, k); expect([w, k, await serres()]).toEqual([w, k, []]); await page.click('#x'); }
+    await page.click('#prev'); for (const k of ['sein', 'bib', 'couche', 'dodo', 'tire', 'temp', 'med', 'note', 'soin']) { await page.locator(`#list [data-ev=${k}]`).click(); expect([w, 'modifier ' + k, await serres()]).toEqual([w, 'modifier ' + k, []]); await page.click('#x'); }
+  }
+});
+
 test('une journée très remplie : aucun logo ne se chevauche', async ({ page }) => {
   await page.evaluate(k => {
     const s = JSON.parse(localStorage.getItem('carnet-bebe')), e = {}, [a, m, j] = k.split('-').map(Number);
