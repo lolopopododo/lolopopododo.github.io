@@ -247,6 +247,27 @@ test('batterie : le dodo ne réveille l\'application qu\'une fois par minute, ja
   await page.locator('[data-stop]').click(); await expect(lignes(page)).toContainText('1 h 10');
 });
 
+test('pendant un dodo, une question avant de noter autre chose', async ({ page }) => {
+  const q = page.locator('#veille'), run = page.locator('#run b');
+  await tuile(page, 'dodo'); await expect(q).toBeHidden(); await page.click('[data-go]'); await page.clock.runFor(60 * 60e3);
+  // Fermer : rien n'est noté, le dodo continue.
+  await tuile(page, 'bib'); await expect(q).toContainText('Lou dort toujours ?'); await expect(q).toContainText('il y a 1 h 00'); await largeurOk(page);
+  await page.click('#v-x'); await expect(page.locator('#dlg')).toBeHidden(); await expect(run).toHaveText('Dodo · 1 h 00'); await expect(lignes(page)).toHaveCount(1);
+  // Oui : on note, le dodo continue, et la question ne revient pas tout de suite.
+  await tuile(page, 'bib'); await page.click('#v-oui'); await valider(page); await expect(lignes(page)).toHaveCount(2); await expect(run).toHaveText('Dodo · 1 h 00');
+  await tuile(page, 'couche'); await expect(q).toBeHidden(); await page.click('[data-quick=pipi]'); await expect(lignes(page)).toHaveCount(3);
+  // Toucher Dodo pose toujours la question, sans jamais lancer un second chrono.
+  await tuile(page, 'dodo'); await page.click('#v-oui'); await expect(page.locator('#dlg')).toBeHidden(); await expect(run).toHaveCount(1);
+  // Dix minutes plus tard elle revient, aussi pour « Autre » et les soins ; un autre jour, jamais.
+  await page.clock.runFor(11 * 60e3); await page.click('#plus'); await expect(q).toBeVisible(); await page.keyboard.press('Escape'); await expect(q).toBeHidden();
+  await page.click('#prev'); await tuile(page, 'couche'); await expect(q).toBeHidden(); await page.click('#x'); await page.click('#next');
+  // Non : le dodo s'arrête, puis la saisie demandée se fait ; Annuler relance le dodo.
+  await page.locator('[data-care=Bain]').click(); await page.click('#v-non'); await expect(run).toHaveCount(0); await expect(page.locator('[data-care=Bain]')).toHaveAttribute('aria-pressed', 'true');
+  await annuler(page); await expect(run).toHaveText('Dodo · 1 h 11'); await expect(lignes(page)).toHaveCount(4);
+  await tuile(page, 'dodo'); await page.click('#v-non'); await expect(run).toHaveCount(0); await expect(page.locator('#dlg')).toBeHidden();
+  await tuile(page, 'bib'); await expect(q).toBeHidden(); await expect(page.locator('#frm')).toBeVisible();
+});
+
 test('une journée très remplie : aucun logo ne se chevauche', async ({ page }) => {
   await page.evaluate(k => {
     const s = JSON.parse(localStorage.getItem('carnet-bebe')), e = {}, [a, m, j] = k.split('-').map(Number);

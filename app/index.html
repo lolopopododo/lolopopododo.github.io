@@ -81,6 +81,7 @@ dialog{border:0;color:var(--ink);background:var(--bg);width:100%;max-width:560px
 #toast{position:fixed;inset:auto 16px 84px;max-width:480px;margin:auto;background:var(--ink);color:var(--bg);border-radius:24px;padding:6px 8px 6px 16px;display:flex;justify-content:space-between;align-items:center;z-index:3}#toast button{background:none;box-shadow:none;text-decoration:underline}
 </style>
 <nav aria-label="Rubriques"><div class="in" id="tabs"></div></nav>
+<dialog id="veille" aria-labelledby="vt"><div class="top"><h2 id="vt" style="margin:0 0 14px;overflow-wrap:anywhere"></h2><button id="v-x" type="button">Fermer</button></div><p id="v-p"></p><button class="go" id="v-oui" type="button" autofocus>Oui, le dodo continue</button><button id="v-non" type="button" style="width:100%;margin-top:10px">Non, le dodo est terminé</button></dialog>
 <dialog id="dlg" aria-labelledby="dt"><div class="top"><h2 id="dt" style="margin:0 0 14px"></h2><button id="x" type="button">Fermer</button></div><form id="frm" novalidate></form></dialog>
 <div id="toast" role="status" hidden><span></span><button>Annuler</button></div>
 <script src="partage.js"></script>
@@ -164,7 +165,7 @@ document.addEventListener('pointerdown',e=>{if(e.target.closest('#bulle'))return
 document.addEventListener('pointercancel',()=>vue&&fermerBulle());document.addEventListener('keydown',e=>{if(e.key==='Escape'&&vue)fermerBulle()});
 const tick=()=>{for(const b of document.querySelectorAll('[data-run]')){const s=Math.max(0,Math.floor((Date.now()-b.dataset.run)/1e3));b.textContent=b.dataset.n==='Dodo'?'Dodo · '+dur(s*1e3):b.dataset.n+' · '+(s>=3600?Math.floor(s/3600)+':':'')+p2(Math.floor(s/60)%60)+':'+p2(s%60)}};
 /* batterie : seule l'heure de début est enregistrée, le chrono n'est qu'un affichage. Écran éteint ou application cachée : aucune minuterie. Sinon un réveil par minute, et par seconde seulement pendant une tétée affichée. */
-let horloge;const battre=()=>{clearTimeout(horloge);if(document.hidden)return;const vif=tab==='jour'&&running().some(e=>e.k==='sein'),n=Date.now(),m=Math.floor(n/6e4);horloge=setTimeout(()=>{if(vif)tick();if(Math.floor(Date.now()/6e4)!==m)fresher();battre()},vif?1000-n%1000:60000-n%60000)};
+let horloge;const battre=()=>{clearTimeout(horloge);if(document.hidden)return;const vif=tab==='jour'&&running().some(e=>e.k==='sein'),n=Date.now(),D=running().find(e=>e.k==='dodo'),d=D?D.t-3e4:0,rang=t=>Math.floor((t-d)/6e4),m=rang(n);/* calé sur le début du dodo : la minute affichée change au bon moment */horloge=setTimeout(()=>{if(vif)tick();if(rang(Date.now())!==m)fresher();battre()},vif?1000-n%1000:d+(m+1)*6e4-n+5)};
 const chart=(name,cls,f,show,unit)=>{const K=Array.from({length:span},(_,i)=>shift(key(Date.now()),i-span+1)),V=K.map(k=>f(stats(k))),mx=Math.max(1,...V),full=K.slice(0,-1).map((k,i)=>[stats(k).n,V[i]]).filter(x=>x[0]).map(x=>x[1]),av=full.length?full.reduce((a,b)=>a+b,0)/full.length:null;
 return`<div class="hd"><h2>${name}</h2><small>${av===null?'Moyenne disponible demain':'Moyenne '+show(av)+unit+' par jour'}</small></div><div class="bars ${cls}">${K.map((k,i)=>`<div><span>${V[i]?show(V[i]):''}</span><i style="height:${V[i]/mx*72}%"></i><span>${span<8?new Date(start(k)).toLocaleDateString('fr-FR',{weekday:'short'}).slice(0,3):+k.slice(8)}</span></div>`).join('')}</div>`};
 const curve=()=>{const s=$('curve'),M=Object.entries(mes).filter(m=>m[1].kg).sort((a,b)=>a[1].d<b[1].d?-1:1).map(m=>m[1]),w=s.clientWidth||340;
@@ -224,14 +225,22 @@ if(k==='couche'){o.what=v.what;o.color=v.what==='pipi'?null:v.color||null}if(k==
 if(k==='med'||k==='soin'){o.name=v.name?.trim();if(!o.name)return bad('Indiquez le nom.')}if(k==='note'&&!o.txt)return bad('Écrivez une note.');
 if(old&&key(old.t)!==key(t))drop(old);put(o);close();toast(N[k]+(id?' : modification enregistrée':' : enregistré'),()=>{drop(o);if(old)put(old)})};
 
+const soin=n=>{const e=evs(day).find(e=>e.k==='soin'&&e.name===n);if(e){drop(e);return toast(n+' décoché',()=>put(e))}const now=Date.now();put({id:nid(),k:'soin',name:n,t:day===key(now)?now:start(day)+432e5})};
+/* pendant un dodo, une question avant de noter autre chose. Après un « oui », plus de question pendant 10 minutes, sauf sur Dodo. */
+let suite=null,vuA=0;const dodos=()=>running().filter(e=>e.k==='dodo');
+const verifier=(k,f)=>{const D=dodos()[0],n=Date.now();if(!D||day!==key(n)||(k!=='dodo'&&n-vuA<6e5&&n>=vuA))return f();suite={k,f};$('vt').textContent=(cfg.name||'Bébé')+' dort toujours ?';$('v-p').textContent='Dodo commencé à '+hm(D.t)+', il y a '+dur(n-D.t)+'.';$('veille').showModal()};
+const repondre=dort=>{const s=suite,n=Date.now();suite=null;$('veille').close();if(!s)return;if(dort){vuA=n;return s.k==='dodo'?toast('Le dodo continue'):s.f()}
+const L=dodos();for(const e of L)put({...e,end:Math.max(n,e.t)});if(s.k!=='dodo')s.f();if(L.length)toast('Dodo : '+dur(n-L[0].t),()=>L.forEach(put))};
+$('v-oui').onclick=()=>repondre(true);$('v-non').onclick=()=>repondre(false);$('v-x').onclick=()=>$('veille').close();$('veille').addEventListener('close',()=>suite=null);$('veille').addEventListener('click',e=>{if(e.target===$('veille'))$('veille').close()});
+
 /* gestes */
 document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
 if(d.t){fermerBulle();tab=d.t;if(tab==='bebe')fillCfg();render();scrollTo(0,0);return}
 if(d.th){theme.choisir(d.th);render();$('th').querySelector('[aria-pressed=true]').focus();return}
 if(d.span){span=+d.span;return render()}
-if(d.k)return fresh(d.k);
+if(d.k)return b.closest('#tiles')?verifier(d.k,()=>fresh(d.k)):fresh(d.k);
 if(b.id==='addm')return fresh('mes');
-if(b.id==='plus')return open('plus',null,{});
+if(b.id==='plus')return verifier('plus',()=>open('plus',null,{}));
 if(d.quick){const o={id:nid(),k:'couche',t:Date.now(),what:d.quick};put(o);close();return toast('Couche enregistrée',()=>drop(o))}
 if(d.step){sheet.v.ml=Math.max(0,(num(sheet.v.ml)||0)+ +d.step);return draw()}
 if(d.full){sheet.v.full=1;return draw()}
@@ -239,7 +248,7 @@ if(d.m){const m=mes[d.m];return open('mes',d.m,{d:m.d,kg:m.kg?fr(m.kg):'',cm:m.c
 if(d.pin){if(ev.detail===0)montrer(b);return}
 if(d.ev){fermerBulle();const e=all().find(e=>e.id===d.ev);return e&&open(e.k,e.id,{...e,t:loc(e.t),end:e.end?loc(e.end):'',v:e.v?fr(e.v):''})}
 if(d.stop||d.sw){const e=running().find(e=>e.id===(d.stop||d.sw)),now=Date.now();if(!e)return;put({...e,end:now});if(d.sw)put({id:nid(),k:'sein',t:now,side:e.side==='D'?'G':'D'});else toast(N[e.k]+' : '+dur(now-e.t),()=>put(e));return}
-if(d.care){const e=evs(day).find(e=>e.k==='soin'&&e.name===d.care);if(e){drop(e);return toast(d.care+' décoché',()=>put(e))}const now=Date.now();return put({id:nid(),k:'soin',name:d.care,t:day===key(now)?now:start(day)+432e5})}
+if(d.care)return verifier('soin',()=>soin(d.care));
 if(d.set){sheet.v[d.set]=d.v;if(d.v==='x')sheet.v.t??=loc(Date.now());const y=$('dlg').scrollTop;draw();$('dlg').scrollTop=y;[...$('frm').querySelectorAll('[data-set]')].find(n=>n.dataset.set===d.set&&n.dataset.v===d.v)?.focus();return}
 if(d.go){const k=sheet.k;if(d.side)sheet.v.side=d.side;const r=running().find(e=>e.k===k);if(r){$('err0').textContent="Un chrono est déjà en cours. Terminez-le d'abord.";$('err0').hidden=false;return}const o={id:nid(),k,t:Date.now(),side:sheet.v.side??null,txt:sheet.v.txt||null};day=key(o.t);put(o);close();return toast('Chrono démarré',()=>drop(o))}
 if(d.del){if(sheet.k==='mes'){const i=sheet.id,m=mes[i];putM(i,null);close();return toast('Mesure supprimée',()=>putM(i,m))}const e=all().find(e=>e.id===sheet.id);if(e)drop(e);close();return toast('Supprimé',()=>e&&put(e))}});
