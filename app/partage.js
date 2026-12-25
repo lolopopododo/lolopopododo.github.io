@@ -2,7 +2,7 @@
    Tout est chiffré ici avant l'envoi ; le serveur ne reçoit jamais la clé (contenue dans le code d'invitation).
    index.html fournit window.Carnet (lire, poser, vérifier) et prévient par Partage.change() après chaque enregistrement. */
 {
-const SERVEUR=['localhost','127.0.0.1'].includes(location.hostname)?'http://127.0.0.1:8787':'';
+const SERVEUR=['localhost','127.0.0.1'].includes(location.hostname)?'http://127.0.0.1:8787':'https://lolo-partage.lolopopododo.workers.dev';
 const CLE='carnet-bebe-partage',LOT=150,$=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const te=new TextEncoder(),b64=b=>{let s='';for(const x of new Uint8Array(b))s+=String.fromCharCode(x);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')},un64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 const empreinte=s=>{let a=0xdeadbeef,b=0x41c6ce57;for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)}a=Math.imul(a^a>>>16,2246822507)^Math.imul(b^b>>>13,3266489909);b=Math.imul(b^b>>>16,2246822507)^Math.imul(a^a>>>13,3266489909);return(4294967296*(2097151&b)+(a>>>0)).toString(36)};
