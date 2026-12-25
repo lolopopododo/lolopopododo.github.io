@@ -236,6 +236,7 @@ test('toucher un logo ouvre tout de suite le détail', async ({ page }) => {
 });
 
 test('batterie : le dodo ne réveille l\'application qu\'une fois par minute, jamais en arrière-plan', async ({ page }) => {
+  await page.clock.setSystemTime(new Date(jourLocal(0) + 'T12:00:00+01:00')); await page.reload();
   await tuile(page, 'dodo'); await page.click('[data-go]'); await page.clock.fastForward(7000);
   await expect(page.locator('#run b')).toHaveText('Dodo · 0 min');
   const compter = () => page.evaluate(() => { window.nb = 0; window.obs?.disconnect(); (window.obs = new MutationObserver(l => window.nb += l.some(m => m.target.dataset?.run || m.target.id === 'run'))).observe(document.querySelector('#run'), { childList: true, subtree: true }); });
@@ -248,6 +249,7 @@ test('batterie : le dodo ne réveille l\'application qu\'une fois par minute, ja
 });
 
 test('pendant un dodo, une question avant de noter autre chose', async ({ page }) => {
+  await page.clock.setSystemTime(new Date(jourLocal(0) + 'T12:00:00+01:00')); await page.reload();
   const q = page.locator('#veille'), run = page.locator('#run b');
   await tuile(page, 'dodo'); await expect(q).toBeHidden(); await page.click('[data-go]'); await page.clock.runFor(60 * 60e3);
   // Fermer : rien n'est noté, le dodo continue.
@@ -303,6 +305,13 @@ test('fenêtres : aucun bouton ni champ n\'en touche un autre, même sur un peti
     for (const k of ['temp', 'med', 'tire', 'note', 'mes']) { await autre(page, k); expect([w, k, await serres()]).toEqual([w, k, []]); await page.click('#x'); }
     await page.click('#prev'); for (const k of ['sein', 'bib', 'couche', 'dodo', 'tire', 'temp', 'med', 'note', 'soin']) { await page.locator(`#list [data-ev=${k}]`).click(); expect([w, 'modifier ' + k, await serres()]).toEqual([w, 'modifier ' + k, []]); await page.click('#x'); }
   }
+});
+
+test('minuit passé pendant un dodo : le premier geste compte déjà pour le nouveau jour', async ({ page }) => {
+  await page.clock.setSystemTime(new Date(jourLocal(0) + 'T23:58:50+01:00')); await page.reload();
+  await tuile(page, 'dodo'); await page.click('[data-go]'); await page.clock.runFor(72e3); // 00:00:02, avant le rafraîchissement de la minute
+  await page.locator('[data-care=Bain]').click(); await expect(page.locator('#veille')).toBeVisible(); await page.click('#v-oui');
+  const s = await lire(page), k = jourLocal(1); expect(Object.values(s.days[k]?.e || {}).map(e => [e.k, new Date(e.t).getMinutes()])).toEqual([['soin', 0]]);
 });
 
 test('une journée très remplie : aucun logo ne se chevauche', async ({ page }) => {

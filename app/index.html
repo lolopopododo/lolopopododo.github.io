@@ -247,7 +247,7 @@ const L=dodos();for(const e of L)put({...e,end:Math.max(n,e.t)});if(s.k!=='dodo'
 $('v-oui').onclick=()=>repondre(true);$('v-non').onclick=()=>repondre(false);$('v-x').onclick=()=>$('veille').close();$('veille').addEventListener('close',()=>suite=null);$('veille').addEventListener('click',e=>{if(e.target===$('veille'))$('veille').close()});
 
 /* gestes */
-document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
+document.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;const d=b.dataset;if(key(Date.now())!==seen)fresher();/* minuit vient de passer */
 if(d.t){fermerBulle();tab=d.t;if(tab==='bebe')fillCfg();render();scrollTo(0,0);return}
 if(d.th){theme.choisir(d.th);render();$('th').querySelector('[aria-pressed=true]').focus();return}
 if(d.span){span=+d.span;return render()}
