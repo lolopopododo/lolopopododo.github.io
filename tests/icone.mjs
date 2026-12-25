@@ -1,0 +1,7 @@
+// Redessine les icônes de l'application : node tests/icone.mjs
+import { chromium } from '@playwright/test';
+const arc = (a, b) => { const p = d => { const x = (d - 90) * Math.PI / 180; return `${256 + 158 * Math.cos(x)} ${256 + 158 * Math.sin(x)}`; }; return `M${p(a)}A158 158 0 ${b - a > 180 ? 1 : 0} 1 ${p(b)}`; };
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%" style="display:block"><rect width="512" height="512" fill="#ffe3d6"/><circle cx="256" cy="256" r="158" fill="#fff9f3" stroke="#fff" stroke-width="40"/><g fill="none" stroke-width="40" stroke-linecap="round"><path d="${arc(-62, 62)}" stroke="#8a90e0"/><path d="${arc(108, 150)}" stroke="#f0b03f"/><path d="${arc(204, 246)}" stroke="#f0b03f"/></g><path d="M256 344C186 292 158 262 158 222a50 50 0 0 1 98-16 50 50 0 0 1 98 16c0 40-28 70-98 122z" fill="#ee7487"/><g fill="none" stroke="#4b3440" stroke-width="9" stroke-linecap="round"><path d="M198 238q13 13 26 0M288 238q13 13 26 0M244 266q12 11 24 0"/></g><g fill="#ffc2c4"><circle cx="196" cy="262" r="10"/><circle cx="316" cy="262" r="10"/></g></svg>`;
+const b = await chromium.launch({ channel: 'msedge' });
+for (const n of [180, 192, 512]) { const p = await b.newPage({ viewport: { width: n, height: n } }); await p.setContent(`<body style="margin:0">${svg}`); await p.screenshot({ path: `app/icon-${n}.png` }); }
+await b.close();

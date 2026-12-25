@@ -1,0 +1,12 @@
+{
+  "name": "carnet-bebe-tests",
+  "private": true,
+  "description": "Outils de vérification uniquement. L'application, dans app/, n'en dépend pas.",
+  "scripts": {
+    "start": "node tests/serveur.mjs",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}
