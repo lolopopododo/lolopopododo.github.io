@@ -6,6 +6,6 @@
   "observability": { "enabled": false },
   "durable_objects": { "bindings": [{ "name": "CARNET", "class_name": "Carnet" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Carnet"] }],
-  "vars": { "ORIGINE": "https://lolopopododo.github.io", "MAX_CARNETS": "4" }
+  "vars": { "ORIGINE": "https://lolopopododo.github.io", "MAX_CARNETS": "5" }
   // Secrets, jamais dans ce fichier : ACTIVATION, VAPID_PUBLIC, VAPID_PRIVATE
 }

@@ -59,7 +59,7 @@ header{padding:12px 0 14px}
 </section>
 <section id="t-bebe" hidden>
 <form id="cfg" class="card"><h2>Bébé</h2><label class="ln">Prénom<input id="c-nom" maxlength="40" autocomplete="off"></label><label class="ln">Naissance<input id="c-nais" type="date"></label><label>Soins de chaque jour<input id="c-soins"><small>Séparez-les par des virgules.</small></label><button class="go">Enregistrer</button></form>
-<div class="card" id="partage" hidden><h2>Carnet partagé</h2><p id="p-etat" role="status"></p><div class="duo"><button id="p-inv">Inviter l'autre parent</button><button id="p-avis">Activer les notifications</button></div><button id="p-quit" style="width:100%;margin-top:8px;background:none">Quitter le partage</button></div>
+<div class="card" id="partage" hidden><h2>Carnet partagé</h2><p id="p-etat" role="status"></p><p id="p-rep"></p><div class="duo"><button id="p-inv">Inviter l'autre parent</button><button id="p-avis">Activer les notifications</button></div><button id="p-quit" style="width:100%;margin-top:8px;background:none">Quitter le partage</button></div>
 <div class="card"><h2>Couleurs</h2><div class="tri" id="th" role="group" aria-label="Couleurs"></div></div>
 <div class="card"><h2>Sauvegarde</h2><p id="ou"></p>
 <div class="duo"><button id="bk">Enregistrer une copie</button><button id="rs">Reprendre une copie</button></div><input id="bf" type="file" accept="application/json,.json" hidden></div>
@@ -67,8 +67,8 @@ header{padding:12px 0 14px}
 <div class="duo"><button id="cp">Copier le résumé</button><button id="csv">Copier tout (tableau)</button></div>
 <textarea id="out" rows="8" readonly hidden style="margin-top:12px" aria-label="Texte à copier"></textarea></div>
 <div id="inst" class="card"><h2>Installer</h2><button class="go" id="ib" hidden>Installer l'application</button><p id="it">Sur iPhone, dans Safari : touchez Partager, puis « Sur l'écran d'accueil ». Sur Android, dans Chrome : ouvrez le menu, puis « Installer l'application ».</p></div>
-<button id="pcode" style="width:100%;margin-top:14px" hidden>J'ai un code de partage</button>
-<p style="margin:18px 0;text-align:center"><a href="confidentialite.html" style="color:var(--act)">Confidentialité et mentions légales</a></p></section>
+<button id="pcode" style="width:100%;margin-top:14px" hidden>J'ai reçu une invitation</button>
+<p id="fin" style="margin:18px 0;text-align:center"><a href="confidentialite.html" style="color:var(--act)">Confidentialité et mentions légales</a></p></section>
 </main>
 <style>
 nav{position:fixed;inset:auto 0 0;background:var(--field);border-top:1px solid var(--line);z-index:2}nav .in{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:8px}nav button{background:none;box-shadow:none;padding:4px;font-size:15px}nav button{color:var(--soft)}nav button[aria-current=page]{background:var(--tint);color:var(--act)}

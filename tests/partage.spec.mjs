@@ -17,7 +17,7 @@ const telephone = async (browser, info, nom, avant) => {
   await p.goto('/'); await p.fill('#c-nom', nom); await p.locator('#cfg .go').click();
   return p;
 };
-const rejoindre = async (p, code, nom) => { await onglet(p, 'bebe'); await p.click('#pcode'); await p.fill('#p-code', code); await p.fill('#p-nom', nom); await p.locator('#pf .go').click(); await expect(p.locator('#p-etat')).toContainText('À jour'); await onglet(p, 'jour'); };
+const rejoindre = async (p, code, nom) => { await onglet(p, 'bebe'); await p.click('#pcode'); await p.fill('#p-code', code); await p.fill('#p-nom', nom); await p.locator('#pf .go').click(); if (!code.includes('LOLO')) { await expect(p.locator('#p-err')).toContainText('nouveau carnet'); await p.locator('#pf .go').click(); } await expect(p.locator('#p-etat')).toContainText('À jour'); await onglet(p, 'jour'); };
 const deux = async (browser, info, avantB) => {
   const a = await telephone(browser, info, 'Lou'); await couche(a);
   const b = await telephone(browser, info, 'Autre nom', avantB); await couche(b, 'deux');
@@ -36,7 +36,7 @@ test('sans code, rien n\'est envoyé', async ({ browser }, info) => {
   await p.click('#pcode'); await p.fill('#p-code', 'bonjour'); await p.locator('#pf .go').click();
   await expect(p.locator('#p-err')).toContainText('pas complet');
   await p.waitForTimeout(1500); expect(dehors).toEqual([]);
-  await p.fill('#p-code', 'AAAA-BBBB-CCCC'); await p.locator('#pf .go').click();
+  await p.fill('#p-code', 'AAAA-BBBB-CCCC'); await p.locator('#pf .go').click(); await p.locator('#pf .go', { hasText: 'nouveau' }).click();
   await expect(p.locator('#p-err')).toContainText('pas reconnu');
   expect(await p.evaluate(() => localStorage.getItem('carnet-bebe-partage'))).toBeNull();
   await finir(p);
@@ -61,6 +61,22 @@ test('deux parents : réunir, ajouter, modifier, déplacer, supprimer', async ({
   await a.locator('#mlist button').click(); await a.click('[data-del]'); await envoye(a); await synchro(b);
   await expect(b.locator('#mlist button')).toHaveCount(0);
   expect(await carnet(a)).toEqual(await carnet(b));
+  await finir(a, b);
+});
+
+test('premier lancement : l\'invitation reçue se colle en entier et mène au même carnet', async ({ browser }, info) => {
+  const a = await telephone(browser, info, 'Lou'); await couche(a); await rejoindre(a, ACTIVATION, 'Papa');
+  await a.evaluate(() => { Object.defineProperty(navigator, 'share', { configurable: true, value: async d => { window.message = d.text; } }); });
+  await onglet(a, 'bebe'); await a.click('#p-inv'); const m = await a.evaluate(() => window.message);
+  expect(m).toMatch(/LOLO-[A-Z2-7]{52}$/);
+  const c = await browser.newContext({ viewport: info.project.use.viewport, locale: 'fr-FR', baseURL: info.project.use.baseURL }), b = await c.newPage(); b.erreurs = []; b.on('pageerror', e => b.erreurs.push(String(e)));
+  await b.goto('/');
+  expect((await b.locator('#pcode').boundingBox()).y).toBeLessThan((await b.locator('#cfg').boundingBox()).y);
+  await b.evaluate(t => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => t } }); }, 'Papa : ' + m.replace(/(.{40})$/, '\n$1') + '\n');
+  await b.click('#pcode'); await b.click('#p-coller'); await b.fill('#p-nom', 'Maman'); await b.locator('#pf .go').click();
+  await expect(b.locator('#p-etat')).toContainText('À jour'); await expect(b.locator('#nom')).toHaveText('Lou');
+  expect(await b.locator('#p-rep').textContent()).toBe(await a.locator('#p-rep').textContent());
+  await onglet(b, 'jour'); await expect(lignes(b)).toHaveCount(1);
   await finir(a, b);
 });
 
