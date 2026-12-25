@@ -70,9 +70,6 @@ header{padding:12px 0 14px}
 <div class="card"><h2>Couleurs</h2><div class="tri" id="th" role="group" aria-label="Couleurs"></div></div>
 <div class="card"><h2>Sauvegarde</h2><p id="ou"></p>
 <div class="duo"><button id="bk">Enregistrer une copie</button><button id="rs">Reprendre une copie</button></div><input id="bf" type="file" accept="application/json,.json" hidden></div>
-<div class="card"><h2>Pour le pédiatre</h2><p>Le résumé des 7 derniers jours, à coller dans un message.</p>
-<div class="duo"><button id="cp">Copier le résumé</button><button id="csv">Copier tout (tableau)</button></div>
-<textarea id="out" rows="8" readonly hidden style="margin-top:12px" aria-label="Texte à copier"></textarea></div>
 <div id="inst" class="card"><h2>Installer</h2><button class="go" id="ib" hidden>Installer l'application</button><p id="it">Sur iPhone, dans Safari : touchez Partager, puis « Sur l'écran d'accueil ». Sur Android, dans Chrome : ouvrez le menu, puis « Installer l'application ».</p></div>
 <button id="pcode" style="width:100%;margin-top:14px" hidden>J'ai reçu une invitation</button>
 <p id="fin" style="margin:18px 0;text-align:center"><a href="confidentialite.html" style="color:var(--act)">Confidentialité et mentions légales</a></p></section>
@@ -165,7 +162,9 @@ const c=(vue.x??o.left+o.width/2)-z.left,w=u.offsetWidth,g=Math.min(Math.max(c-w
 const montrer=(el,x)=>{vue={id:el.dataset.pin,n:[...document.querySelectorAll('[data-pin]')].filter(y=>y.dataset.pin===el.dataset.pin).indexOf(el),x:el.classList.contains('couv')?x:undefined};bulleMaj()};
 document.addEventListener('pointerdown',e=>{if(e.target.closest('#bulle'))return;const f=e.target.closest('.fil');let el=null;if(f){let m=27;for(const p of f.querySelectorAll('.pin')){const o=p.getBoundingClientRect(),d=Math.hypot(o.left+17-e.clientX,o.top+17-e.clientY);if(d<m){m=d;el=p}}el??=e.target.closest('.couv')}el?montrer(el,e.clientX):vue&&fermerBulle()});
 document.addEventListener('pointercancel',()=>vue&&fermerBulle());document.addEventListener('keydown',e=>{if(e.key==='Escape'&&vue)fermerBulle()});
-const tick=()=>{for(const b of document.querySelectorAll('[data-run]')){const s=Math.max(0,Math.floor((Date.now()-b.dataset.run)/1e3));b.textContent=b.dataset.n+' · '+(s>=3600?Math.floor(s/3600)+':':'')+p2(Math.floor(s/60)%60)+':'+p2(s%60)}};
+const tick=()=>{for(const b of document.querySelectorAll('[data-run]')){const s=Math.max(0,Math.floor((Date.now()-b.dataset.run)/1e3));b.textContent=b.dataset.n==='Dodo'?'Dodo · '+dur(s*1e3):b.dataset.n+' · '+(s>=3600?Math.floor(s/3600)+':':'')+p2(Math.floor(s/60)%60)+':'+p2(s%60)}};
+/* batterie : seule l'heure de début est enregistrée, le chrono n'est qu'un affichage. Écran éteint ou application cachée : aucune minuterie. Sinon un réveil par minute, et par seconde seulement pendant une tétée affichée. */
+let horloge;const battre=()=>{clearTimeout(horloge);if(document.hidden)return;const vif=tab==='jour'&&running().some(e=>e.k==='sein'),n=Date.now(),m=Math.floor(n/6e4);horloge=setTimeout(()=>{if(vif)tick();if(Math.floor(Date.now()/6e4)!==m)fresher();battre()},vif?1000-n%1000:60000-n%60000)};
 const chart=(name,cls,f,show,unit)=>{const K=Array.from({length:span},(_,i)=>shift(key(Date.now()),i-span+1)),V=K.map(k=>f(stats(k))),mx=Math.max(1,...V),full=K.slice(0,-1).map((k,i)=>[stats(k).n,V[i]]).filter(x=>x[0]).map(x=>x[1]),av=full.length?full.reduce((a,b)=>a+b,0)/full.length:null;
 return`<div class="hd"><h2>${name}</h2><small>${av===null?'Moyenne disponible demain':'Moyenne '+show(av)+unit+' par jour'}</small></div><div class="bars ${cls}">${K.map((k,i)=>`<div><span>${V[i]?show(V[i]):''}</span><i style="height:${V[i]/mx*72}%"></i><span>${span<8?new Date(start(k)).toLocaleDateString('fr-FR',{weekday:'short'}).slice(0,3):+k.slice(8)}</span></div>`).join('')}</div>`};
 const curve=()=>{const s=$('curve'),M=Object.entries(mes).filter(m=>m[1].kg).sort((a,b)=>a[1].d<b[1].d?-1:1).map(m=>m[1]),w=s.clientWidth||340;
@@ -173,7 +172,7 @@ $('gain').textContent=M.length>1?(M.at(-1).kg>=M[0].kg?'+':'')+fr(M.at(-1).kg-M[
 if(!M.length){s.innerHTML=`<text x="${w/2}" y="105" text-anchor="middle" fill="currentColor">Ajoutez le poids de naissance pour commencer.</text>`;return}
 const a=start(M[0].d),z=start(M.at(-1).d),lo=Math.min(...M.map(m=>m.kg)),hi=Math.max(...M.map(m=>m.kg)),X=m=>z>a?34+(start(m.d)-a)/(z-a)*(w-68):w/2,Y=m=>hi>lo?165-(m.kg-lo)/(hi-lo)*115:110;
 s.innerHTML=`<polyline points="${M.map(m=>X(m)+','+Y(m)).join(' ')}" fill="none" stroke="var(--feed)" stroke-width="4" stroke-linejoin="round"/>`+M.map((m,i)=>`<circle cx="${X(m)}" cy="${Y(m)}" r="6" fill="var(--feed)"/>`+(i===0||i===M.length-1?`<text x="${X(m)}" y="${Y(m)-14}" text-anchor="middle" font-weight="800" fill="currentColor">${fr(m.kg)} kg</text><text x="${X(m)}" y="208" text-anchor="middle" font-size="13" fill="currentColor">${m.d.slice(8)}/${m.d.slice(5,7)}</text>`:'')).join('')};
-const render=()=>{const td=key(Date.now());$('nom').textContent=cfg.name||'Lolo Popo Dodo';$('age').textContent=ageTxt();
+const render=()=>{battre();const td=key(Date.now());$('nom').textContent=cfg.name||'Lolo Popo Dodo';$('age').textContent=ageTxt();
 for(const t of['jour','tend','crois','bebe'])$('t-'+t).hidden=t!==tab&&!(t==='crois'&&tab==='tend');for(const b of $('tabs').children)b.dataset.t===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
 $('hero').hidden=tab!=='jour';document.querySelector('.day').style.visibility=tab==='jour'?'':'hidden';
 $('jour').textContent=day===td?"Aujourd'hui":day===shift(td,-1)?'Hier':new Date(start(day)).toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'});$('next').disabled=day>=td;$('next').style.opacity=day>=td?.3:1;
@@ -251,13 +250,6 @@ $('x').onclick=close;$('dlg').addEventListener('cancel',()=>sheet=null);$('dlg')
 const go=n=>{const k=shift(day,n);if(k<=key(Date.now())){fermerBulle();day=k;render()}};
 $('prev').onclick=()=>go(-1);$('next').onclick=()=>go(1);
 $('cfg').addEventListener('submit',e=>{e.preventDefault();if($('c-nais').value>key(Date.now()))return toast('La date de naissance est dans le futur.');cfg={name:$('c-nom').value.trim(),birth:$('c-nais').value,care:[...new Set($('c-soins').value.split(',').map(s=>s.trim()).filter(Boolean))]};local();document.activeElement?.blur();tab='jour';render();scrollTo(0,0);toast('Enregistré')});
-const copy=async t=>{const o=$('out');o.hidden=false;o.value=t;try{await navigator.clipboard.writeText(t);toast('Copié')}catch{o.focus();o.select();toast('Sélectionnez le texte pour le copier')}};
-$('cp').onclick=()=>{const K=Array.from({length:7},(_,i)=>shift(key(Date.now()),i-6));let t='Suivi de '+(cfg.name||'bébé')+(ageTxt()?' ('+ageTxt()+')':'')+'\n';for(const k of K){const s=stats(k);if(!s.n)continue;t+='\n'+new Date(start(k)).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})+'\n'+`Repas : ${s.feeds}${s.ml?', '+s.ml+' ml au biberon':''}${s.sein?', '+dur(s.sein)+' au sein':''}\nSommeil : ${dur(s.z)}\nCouches : ${s.nap} (pipi ${s.pee}, selles ${s.poo})\n`;for(const e of evs(k))if(['temp','med','note'].includes(e.k)||e.color)t+=hm(e.t)+' '+desc(e).filter(Boolean).join(' : ')+'\n'}
-const M=Object.values(mes).sort((a,b)=>a.d<b.d?-1:1).at(-1);if(M)t+='\nDernière mesure ('+new Date(start(M.d)).toLocaleDateString('fr-FR')+') : '+[M.kg&&fr(M.kg)+' kg',M.cm&&fr(M.cm)+' cm',M.pc&&'PC '+fr(M.pc)+' cm'].filter(Boolean).join(', ');copy(t)};
-$('csv').onclick=()=>{const D=days;
-const c=s=>{s=String(s??'');if(/^[=+\-@]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'},R=[['Date','Heure','Fin','Type','Détail','Valeur','Remarque']];for(const k of Object.keys(D).sort())for(const e of Object.values(D[k].e||{}).filter(Boolean).sort((a,b)=>a.t-b.t)){const[a,b]=desc(e);R.push([k,hm(e.t),e.end?hm(e.end):'',N[e.k],a,b,e.txt])}
-for(const m of Object.values(mes))R.push([m.d,'','','Mesure',[m.kg&&m.kg+' kg',m.cm&&m.cm+' cm',m.pc&&'PC '+m.pc+' cm'].filter(Boolean).join(', '),'','']);copy(R.map(r=>r.map(c).join(';')).join('\n'))};
-
 /* copie de sauvegarde et installation */
 $('bk').onclick=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify({app:'carnet-bebe',v:1,days,mes,cfg})],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download='lolo-popo-dodo-'+key(Date.now())+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)};
 $('rs').onclick=()=>$('bf').click();
@@ -284,11 +276,10 @@ titre:(t,v)=>t==='e'?desc(v).filter(Boolean).join(' : '):t==='m'?'Mesure : '+[v.
 /* démarrage */
 load();if(!cfg.name&&!cfg.birth)tab='bebe';fillCfg();render();navigator.storage?.persist?.().catch(()=>{});Partage.demarrer();
 let seen=key(Date.now());const fresher=()=>{const n=key(Date.now());if(n!==seen){if(day===seen)day=n;seen=n}if(tab==='jour')render()};
-setInterval(tick,1000);setInterval(fresher,30000);
 /* le carnet peut être ouvert à deux endroits, application et navigateur : on relit avant de continuer */
 const reload=()=>{if(ok){load();fillCfg();render()}};
 addEventListener('storage',e=>{if(e.key===CLE&&e.newValue)reload()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){reload();fresher()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){reload();fresher()}battre()});
 new ResizeObserver(()=>{if(tab==='tend')curve()}).observe($('curve'));
 let large=0;new ResizeObserver(()=>{const w=$('fils').clientWidth;if(w&&w!==large&&tab==='jour'){large=w;fils()}}).observe($('fils'));
 }

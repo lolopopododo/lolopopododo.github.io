@@ -104,6 +104,9 @@ peindre,
 demarrer:async()=>{S=SERVEUR?lireS():null;peindre();if(!S)return;for(const[c,p]of Object.entries(plat()))if(p.v)titres[c]=Carnet.titre(p.t,p.v);
 try{K=await cles(S.code);S.repere=repere(K);peindre();await coffre(K.aes)}catch{}await echanger();if(S?.avis&&possible()&&Notification.permission==='granted')abonner().catch(()=>{})}};
 document.addEventListener('visibilitychange',()=>{if(!S)return;clearTimeout(minuteur);echanger(document.hidden)});
-addEventListener('online',()=>echanger());setInterval(()=>{if(S&&!document.hidden)echanger()},20000);
+addEventListener('online',()=>echanger());
+/* batterie : avec les notifications, chaque nouveauté arrive d'elle-même et la relève n'est qu'un secours. Application cachée : aucune relève. */
+let releve;const relever=()=>{clearTimeout(releve);if(document.hidden)return;const pousse=S?.avis&&possible()&&Notification.permission==='granted';releve=setTimeout(()=>{if(S)echanger();relever()},pousse?300000:60000)};
+document.addEventListener('visibilitychange',relever);relever();
 navigator.serviceWorker?.addEventListener('message',e=>{if(e.data==='nouveau')echanger()});
 }

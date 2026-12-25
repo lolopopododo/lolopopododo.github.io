@@ -235,6 +235,18 @@ test('toucher un logo ouvre tout de suite le détail', async ({ page }) => {
   await pin.focus(); await page.keyboard.press('Enter'); await expect(b).toBeVisible(); await page.keyboard.press('Escape'); await expect(b).toBeHidden();
 });
 
+test('batterie : le dodo ne réveille l\'application qu\'une fois par minute, jamais en arrière-plan', async ({ page }) => {
+  await tuile(page, 'dodo'); await page.click('[data-go]'); await page.clock.fastForward(7000);
+  await expect(page.locator('#run b')).toHaveText('Dodo · 0 min');
+  const compter = () => page.evaluate(() => { window.nb = 0; window.obs?.disconnect(); (window.obs = new MutationObserver(l => window.nb += l.some(m => m.target.dataset?.run || m.target.id === 'run'))).observe(document.querySelector('#run'), { childList: true, subtree: true }); });
+  await compter(); await page.clock.runFor(10 * 60e3); expect(await page.evaluate(() => window.nb)).toBeLessThanOrEqual(11);
+  await expect(page.locator('#run b')).toHaveText('Dodo · 10 min');
+  const cacher = v => page.evaluate(v => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); }, v);
+  await cacher(true); await compter(); await page.clock.runFor(60 * 60e3); expect(await page.evaluate(() => window.nb)).toBe(0);
+  await cacher(false); await expect(page.locator('#run b')).toHaveText('Dodo · 1 h 10'); // la durée reste juste au retour
+  await page.locator('[data-stop]').click(); await expect(lignes(page)).toContainText('1 h 10');
+});
+
 test('une journée très remplie : aucun logo ne se chevauche', async ({ page }) => {
   await page.evaluate(k => {
     const s = JSON.parse(localStorage.getItem('carnet-bebe')), e = {}, [a, m, j] = k.split('-').map(Number);
