@@ -79,7 +79,7 @@ test('un sommeil qui passe minuit est partagé entre les deux jours', async ({ p
   await page.fill('#f-t', jourLocal(-2) + 'T22:00'); await page.fill('#f-end', jourLocal(-1) + 'T03:00');
   await valider(page);
   await expect(page.locator('#l-dodo')).toHaveText('3 h 00 ce jour');
-  await expect(page.locator('#ring path[stroke-width="22"]')).toHaveCount(1);
+  await expect(page.locator('#ring .arc')).toHaveCount(1);
   await page.click('#prev');
   await expect(page.locator('#l-dodo')).toHaveText('2 h 00 ce jour');
   await expect(lignes(page)).toContainText('5 h 00');
@@ -201,6 +201,39 @@ test('couleurs jour et nuit : réglage gardé, saisies intactes', async ({ page 
   await page.click('[data-th=nuit]'); await page.emulateMedia({ colorScheme: 'light' }); await page.reload();
   expect(await fond()).toBe('#271d2c');
   await expect(lignes(page)).toContainText('60 ml');
+});
+
+test('le cadran place chaque saisie à la bonne heure, avec son logo', async ({ page }) => {
+  await page.evaluate(k => {
+    const s = JSON.parse(localStorage.getItem('carnet-bebe')), e = {}, [a, m, j] = k.split('-').map(Number);
+    [['sein', 0], ['bib', 6], ['couche', 12], ['temp', 18], ['med', 3], ['note', 9], ['tire', 15], ['soin', 21], ['dodo', 22]].forEach(([k, h]) => { const t = new Date(a, m - 1, j, h).getTime(); e[k] = { id: k, k, t, end: k === 'dodo' || k === 'sein' ? t + 36e5 : null, side: 'G', ml: 60, what: 'pipi', v: 37, name: 'x', txt: 'x' }; });
+    s.days = { [k]: { d: k, e } }; localStorage.setItem('carnet-bebe', JSON.stringify(s));
+  }, jourLocal(-1));
+  await page.reload(); await page.click('#prev');
+  await expect(page.locator('#ring .h')).toHaveText(['0h', '3h', '6h', '9h', '12h', '15h', '18h', '21h']);
+  const vu = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#ring .ev')].map(g => { const [x, y] = g.getAttribute('transform').match(/[\d.]+/g).map(Number); return [g.dataset.kind, Math.round(((Math.atan2(x + 14 - 200, 200 - y - 14) / Math.PI * 12) + 24) % 24 * 10) / 10 % 24]; })));
+  expect(vu).toEqual({ sein: 0, bib: 6, couche: 12, temp: 18, med: 3, note: 9, tire: 15, soin: 21, dodo: 22 });
+});
+
+test('une journée très remplie : aucun logo ne se chevauche', async ({ page }) => {
+  await page.evaluate(k => {
+    const s = JSON.parse(localStorage.getItem('carnet-bebe')), e = {}, [a, m, j] = k.split('-').map(Number);
+    for (let i = 0; i < 30; i++) { const t = new Date(a, m - 1, j, 0, i * 47).getTime(); e['i' + i] = { id: 'i' + i, k: i % 2 ? 'bib' : 'couche', t, ml: 60, what: 'pipi', end: null }; }
+    s.days = { [k]: { d: k, e } }; localStorage.setItem('carnet-bebe', JSON.stringify(s));
+  }, jourLocal(-1));
+  await page.reload(); await page.click('#prev');
+  const min = await page.evaluate(() => { const P = [...document.querySelectorAll('#ring .ev')].map(g => g.getAttribute('transform').match(/[\d.]+/g).map(Number)); let d = 999; P.forEach((a, i) => P.slice(i + 1).forEach(b => d = Math.min(d, Math.hypot(a[0] - b[0], a[1] - b[1])))); return [P.length, d]; });
+  expect(min[0]).toBe(30); expect(min[1]).toBeGreaterThan(28);
+});
+
+test('aucun texte ne déborde de sa vignette', async ({ page }) => {
+  const debords = () => page.evaluate(() => [...document.querySelectorAll('button,input,.card')].filter(b => b.offsetParent && b.scrollWidth > b.clientWidth + 1).map(b => b.id || b.textContent));
+  expect(await debords()).toEqual([]);
+  await page.click('#plus'); expect(await debords()).toEqual([]);
+  for (const k of ['temp', 'med', 'tire', 'note', 'mes']) { await page.locator(`#frm [data-k=${k}]`).click(); expect(await debords()).toEqual([]); await page.click('#x'); await page.click('#plus'); }
+  await page.click('#x');
+  for (const k of ['sein', 'bib', 'couche', 'dodo']) { await tuile(page, k); expect(await debords()).toEqual([]); await page.click('#x'); }
+  await onglet(page, 'bebe'); expect(await debords()).toEqual([]);
 });
 
 test('aucune ressource chargée depuis un autre site', async ({ page }) => {

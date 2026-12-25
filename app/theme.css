@@ -1,7 +1,7 @@
 /* Couleurs de l'application. « jour » : lait, pêche et corail. « nuit » : prune, pour ne pas éblouir. */
 :root{color-scheme:light;--bg:#fff7ef;--ink:#4b3440;--soft:#745966;--field:#fff;--line:#f3dccf;--act:#b8433f;--onact:#fff;--tint:#ffe9e2;
---feed:#ee7487;--sleep:#8a90e0;--nappy:#f0b03f;--feedbg:#ffe4e4;--bibbg:#ffe9d8;--nappybg:#fff1cc;--sleepbg:#e8e8fc;--track:#fbe6da;
+--tile:#fff;--care:#4f9e86;--feed:#ee7487;--sleep:#8a90e0;--nappy:#f0b03f;--feedbg:#ffe4e4;--bibbg:#ffe9d8;--nappybg:#fff1cc;--sleepbg:#e8e8fc;--track:#fbe6da;
 --glow1:#ffd9cf;--glow2:#e6e3ff;--warnbg:#ffdfd8;--warnink:#8d1c30;--veil:#4b344080;--shadow:0 3px 12px #c98a7024}
 :root[data-theme=nuit]{color-scheme:dark;--bg:#271d2c;--ink:#fdeee4;--soft:#cfb6c1;--field:#35283b;--line:#4c3a52;--act:#ff9f97;--onact:#3b1a22;--tint:#4a3040;
---feed:#ff97a0;--sleep:#a9aefa;--nappy:#ffcb74;--feedbg:#47303f;--bibbg:#46323a;--nappybg:#443639;--sleepbg:#38335a;--track:#3b2d42;
+--tile:#33263a;--care:#8fd4bd;--feed:#ff97a0;--sleep:#a9aefa;--nappy:#ffcb74;--feedbg:#47303f;--bibbg:#46323a;--nappybg:#443639;--sleepbg:#38335a;--track:#3b2d42;
 --glow1:#4a2c3c;--glow2:#33305a;--warnbg:#5a2432;--warnink:#ffd3cf;--veil:#120b15b0;--shadow:none}
