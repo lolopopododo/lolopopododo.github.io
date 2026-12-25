@@ -12,6 +12,8 @@ Le propriétaire du projet ne programme pas. Parle-lui en français, sans jargon
 
 - `index.html` : toute l'application (HTML, CSS, JavaScript simple, sans framework ni étape de build)
 - `theme.css`, `theme.js` : couleurs jour et nuit
+- `partage.js` : carnet partagé (chiffrement, échanges, notifications). Sans adresse dans `SERVEUR`, la fonction est invisible.
+- `../serveur/` : serveur Cloudflare (Worker et Durable Object). Secrets `ACTIVATION`, `VAPID_PUBLIC`, `VAPID_PRIVATE` : jamais dans le dépôt.
 - `sw.js` : fonctionnement hors ligne. Changer `V` à chaque mise en ligne.
 - `manifest.webmanifest`, `icon-*.png`, `fonts/` : installation, icônes, polices hébergées sur place
 - `confidentialite.html` : à compléter avec le propriétaire avant toute diffusion
@@ -25,7 +27,7 @@ Tests : `npm test` (dossier `tests/`, hors de l'application). Serveur local : `n
 
 1. Une saisie courante (tétée, biberon, couche, dodo) prend deux ou trois touches au plus, d'une seule main.
 2. Écran d'accueil épuré : cadran, quatre grandes tuiles, « Autre chose à noter ». Toute nouveauté va dans « Autre », « Suivi » ou « Bébé ».
-3. Aucune donnée d'enfant n'est envoyée à un serveur. Pas de compte, de publicité, de mesure d'audience ni de ressource chargée depuis un autre site.
+3. Aucune donnée d'enfant n'est envoyée à un serveur, sauf par le carnet partagé : facultatif, activé par un code, chiffré de bout en bout, réservé à la famille du propriétaire (accord du 25 décembre 2026). L'ouvrir à d'autres parents demande un nouvel accord et une étude juridique (RGPD, identité de l'éditeur, HDS). Pas de compte, de publicité, de mesure d'audience ni de ressource chargée depuis un autre site.
 4. Une mise à jour ne doit jamais perdre les saisies existantes. Tout changement de format prévoit la conversion et garde une copie de l'ancien.
 5. Pas de conseil médical nouveau, ni de dose, ni de courbe de référence sans source officielle française vérifiée et accord du propriétaire. Garder les alertes existantes (38 °C, selles décolorées ou avec du sang).
 6. Échapper toute valeur saisie ou importée avant de l'insérer dans la page.

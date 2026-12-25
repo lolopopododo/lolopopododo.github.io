@@ -1,0 +1,126 @@
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createECDH, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
+
+const ACTIVATION = /ACTIVATION=(.+)/.exec(readFileSync('serveur/.dev.vars', 'utf8'))[1].trim();
+const lignes = p => p.locator('#list button');
+const onglet = (p, t) => p.locator(`nav [data-t=${t}]`).click();
+const couche = async (p, q = 'pipi') => { await p.click('#tiles [data-k=couche]'); await p.click(`[data-quick=${q}]`); };
+const carnet = p => p.evaluate(() => { const s = JSON.parse(localStorage.getItem('carnet-bebe')), r = {}; for (const [k, d] of Object.entries(s.days)) for (const [i, v] of Object.entries(d.e)) if (v) r[i] = [k, v]; return { r, mes: s.mes, cfg: s.cfg }; });
+const invitation = p => p.evaluate(() => 'Rejoins-moi !\n\nLOLO-' + JSON.parse(localStorage.getItem('carnet-bebe-partage')).code);
+const telephone = async (browser, info, nom, avant) => {
+  const { viewport, isMobile, hasTouch } = info.project.use;
+  const c = await browser.newContext({ viewport, isMobile, hasTouch, locale: 'fr-FR', timezoneId: 'Europe/Paris', baseURL: info.project.use.baseURL, permissions: info.project.use.browserName === 'webkit' ? [] : ['notifications'] });
+  const p = await c.newPage(); p.erreurs = []; p.on('pageerror', e => p.erreurs.push(String(e)));
+  if (avant) await avant(p);
+  await p.goto('/'); await p.fill('#c-nom', nom); await p.locator('#cfg .go').click();
+  return p;
+};
+const rejoindre = async (p, code, nom) => { await onglet(p, 'bebe'); await p.click('#pcode'); await p.fill('#p-code', code); await p.fill('#p-nom', nom); await p.locator('#pf .go').click(); await expect(p.locator('#p-etat')).toContainText('À jour'); await onglet(p, 'jour'); };
+const deux = async (browser, info, avantB) => {
+  const a = await telephone(browser, info, 'Lou'); await couche(a);
+  const b = await telephone(browser, info, 'Autre nom', avantB); await couche(b, 'deux');
+  await rejoindre(a, ACTIVATION.toLowerCase(), 'Papa'); await rejoindre(b, await invitation(a), 'Maman');
+  await synchro(a); return [a, b];
+};
+const synchro = p => p.evaluate(() => dispatchEvent(new Event('online')));
+const finir = async (...ps) => { for (const p of ps) { expect(p.erreurs).toEqual([]); await p.context().close(); } };
+
+test('sans code, rien n\'est envoyé', async ({ browser }, info) => {
+  const p = await telephone(browser, info, 'Lou'), dehors = [];
+  p.on('request', r => { if (r.url().includes('8787')) dehors.push(r.url()); });
+  await couche(p); await onglet(p, 'bebe'); await expect(p.locator('#partage')).toBeHidden();
+  await p.click('#pcode'); await p.fill('#p-code', 'bonjour'); await p.locator('#pf .go').click();
+  await expect(p.locator('#p-err')).toContainText('pas complet');
+  await p.waitForTimeout(1500); expect(dehors).toEqual([]);
+  await p.fill('#p-code', 'AAAA-BBBB-CCCC'); await p.locator('#pf .go').click();
+  await expect(p.locator('#p-err')).toContainText('pas reconnu');
+  expect(await p.evaluate(() => localStorage.getItem('carnet-bebe-partage'))).toBeNull();
+  await finir(p);
+});
+
+test('deux parents : réunir, ajouter, modifier, déplacer, supprimer', async ({ browser }, info) => {
+  const [a, b] = await deux(browser, info);
+  await expect(lignes(a)).toHaveCount(2); await expect(lignes(b)).toHaveCount(2);
+  await expect(b.locator('#nom')).toHaveText('Lou');
+  await a.click('#tiles [data-k=bib]'); await a.locator('#frm .go').click(); await expect(lignes(a)).toHaveCount(3);
+  await a.waitForTimeout(1600); await synchro(b);
+  await expect(lignes(b).filter({ hasText: '60 ml' })).toHaveCount(1);
+  await lignes(b).filter({ hasText: '60 ml' }).click(); await b.click('[data-step="10"]');
+  const hier = await b.evaluate(() => { const d = new Date(Date.now() - 864e5); return d.toLocaleDateString('sv-SE') + 'T10:00'; });
+  await b.fill('#f-t', hier); await b.locator('#frm .go').click();
+  await expect(lignes(b)).toHaveCount(2); await b.waitForTimeout(1600); await synchro(a);
+  await expect(lignes(a)).toHaveCount(2); await a.click('#prev'); await expect(lignes(a)).toContainText('70 ml');
+  await lignes(a).click(); await a.click('[data-del]'); await a.waitForTimeout(1600); await synchro(b);
+  await b.click('#prev'); await expect(lignes(b)).toHaveCount(0);
+  await onglet(b, 'tend'); await b.click('#addm'); await b.fill('#f-kg', '4,2'); await b.locator('#frm .go').click(); await b.waitForTimeout(1600); await synchro(a);
+  await onglet(a, 'tend'); await expect(a.locator('#mlist button')).toContainText('4,2 kg');
+  await a.locator('#mlist button').click(); await a.click('[data-del]'); await a.waitForTimeout(1600); await synchro(b);
+  await expect(b.locator('#mlist button')).toHaveCount(0);
+  expect(await carnet(a)).toEqual(await carnet(b));
+  await finir(a, b);
+});
+
+test('hors ligne des deux côtés, la modification la plus récente gagne', async ({ browser }, info) => {
+  test.setTimeout(45000);
+  const [a, b] = await deux(browser, info); await expect(lignes(b)).toHaveCount(2);
+  const couper = p => p.evaluate(() => { window.vrai = fetch; window.fetch = () => Promise.reject(new TypeError('réseau')); }), rendre = p => p.evaluate(() => { window.fetch = window.vrai; });
+  await couper(a); await couper(b);
+  const noter = async (p, t) => { await lignes(p).filter({ hasText: 'Couche : pipi et selles' }).click(); await p.fill('#f-txt', t); await p.locator('#frm .go').click(); };
+  await noter(a, 'ancien'); await a.waitForTimeout(30); await noter(b, 'récent'); await couche(a); await couche(b);
+  await onglet(a, 'bebe'); await expect(a.locator('#p-etat')).toContainText('retour du réseau'); await onglet(a, 'jour');
+  await rendre(b); await synchro(b); await b.waitForTimeout(600); await rendre(a); await synchro(a);
+  await expect(lignes(a)).toHaveCount(4); await expect(lignes(a).filter({ hasText: 'récent' })).toHaveCount(1);
+  await synchro(b); await expect(lignes(b)).toHaveCount(4);
+  expect(await carnet(a)).toEqual(await carnet(b));
+  await finir(a, b);
+});
+
+test('perdre les données d\'un téléphone n\'efface pas celles de l\'autre', async ({ browser }, info) => {
+  const [a, b] = await deux(browser, info); await expect(lignes(b)).toHaveCount(2);
+  await b.evaluate(() => localStorage.setItem('carnet-bebe', '{abîmé')); await b.reload(); await onglet(b, 'jour');
+  await expect(lignes(b)).toHaveCount(2);
+  await b.waitForTimeout(1500); await synchro(a); await a.waitForTimeout(500);
+  await expect(lignes(a)).toHaveCount(2); await expect(a.locator('#nom')).toHaveText('Lou');
+  await onglet(b, 'bebe'); await b.click('#p-quit'); await b.click('#p-oui'); await expect(b.locator('#partage')).toBeHidden();
+  await onglet(b, 'jour'); await expect(lignes(b)).toHaveCount(2);
+  await finir(a, b);
+});
+
+test('le serveur ne voit que du contenu chiffré', async ({ browser }, info) => {
+  const a = await telephone(browser, info, 'PrénomSecret'), envois = [];
+  a.on('request', r => { if (r.url().includes('8787') && r.method() === 'POST') envois.push(r.postData() + JSON.stringify(r.headers())); });
+  await couche(a); await rejoindre(a, ACTIVATION, 'Papa'); await couche(a, 'selles'); await a.waitForTimeout(1600);
+  const code = (await invitation(a)).slice(-43), tout = envois.join('\n');
+  expect(envois.length).toBeGreaterThan(2);
+  for (const mot of ['PrénomSecret', 'couche', 'pipi', 'selles', 'Papa', code]) expect(tout).not.toContain(mot);
+  await finir(a);
+});
+
+test('l\'autre parent reçoit une notification avec l\'intitulé', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'android-390', 'La réception réelle sur iPhone se vérifie sur le téléphone');
+  // Faux service de notification : il déchiffre comme le ferait un vrai téléphone.
+  const ecdh = createECDH('prime256v1'), pub = ecdh.generateKeys(), auth = randomBytes(16), recus = [];
+  const srv = createServer((q, r) => { const m = []; q.on('data', d => m.push(d)).on('end', () => { recus.push([q.headers, Buffer.concat(m)]); r.writeHead(201).end(); }); });
+  await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
+  const [a, b] = await deux(browser, info, p => p.addInitScript(([e, k, s]) => {
+    PushManager.prototype.subscribe = async function (o) { window.optionsAvis = o.userVisibleOnly; return { endpoint: e, options: o, toJSON: () => ({ endpoint: e, keys: { p256dh: k, auth: s } }) }; };
+  }, [`http://127.0.0.1:${srv.address().port}/x`, pub.toString('base64url'), auth.toString('base64url')]));
+  await onglet(b, 'bebe'); await b.click('#p-avis'); await expect(b.locator('#p-avis')).toHaveText('Couper les notifications');
+  await onglet(b, 'jour'); await couche(a, 'selles'); await expect.poll(() => recus.length).toBe(1);
+  await couche(b); await b.waitForTimeout(1600); expect(recus.length).toBe(1); // pas d'avis pour ses propres saisies
+  const [h, c] = recus[0]; expect(h.authorization).toMatch(/^vapid t=.+, k=.+/);
+  const cle = c.subarray(21, 86), hk = (i, s, n, l) => Buffer.from(hkdfSync('sha256', i, s, n, l));
+  const ikm = hk(ecdh.computeSecret(cle), auth, Buffer.concat([Buffer.from('WebPush: info\0'), pub, cle]), 32), sel = c.subarray(0, 16);
+  const d = createDecipheriv('aes-128-gcm', hk(ikm, sel, 'Content-Encoding: aes128gcm\0', 16), hk(ikm, sel, 'Content-Encoding: nonce\0', 12)); d.setAuthTag(c.subarray(-16));
+  const clair = Buffer.concat([d.update(c.subarray(86, -16)), d.final()]); expect(clair.at(-1)).toBe(2);
+  const message = clair.subarray(0, -1).toString(); expect(message).not.toContain('Couche');
+  // Le message est remis au téléphone, qui l'affiche.
+  const s = await b.context().newCDPSession(b); let id; s.on('ServiceWorker.workerRegistrationUpdated', e => { id = e.registrations.at(-1)?.registrationId ?? id; });
+  await s.send('ServiceWorker.enable'); await expect.poll(() => id).toBeTruthy();
+  await s.send('ServiceWorker.deliverPushMessage', { origin: new URL(b.url()).origin, registrationId: id, data: message });
+  const vus = () => b.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(n => n.title + ' | ' + n.body));
+  await expect.poll(vus).toHaveLength(1); expect((await vus())[0]).toMatch(/^Couche : selles \| \d\d:\d\d, par Papa$/);
+  srv.close(); await finir(a, b);
+});

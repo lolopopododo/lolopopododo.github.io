@@ -59,13 +59,15 @@ header{padding:12px 0 14px}
 </section>
 <section id="t-bebe" hidden>
 <form id="cfg" class="card"><h2>Bébé</h2><label class="ln">Prénom<input id="c-nom" maxlength="40" autocomplete="off"></label><label class="ln">Naissance<input id="c-nais" type="date"></label><label>Soins de chaque jour<input id="c-soins"><small>Séparez-les par des virgules.</small></label><button class="go">Enregistrer</button></form>
+<div class="card" id="partage" hidden><h2>Carnet partagé</h2><p id="p-etat" role="status"></p><div class="duo"><button id="p-inv">Inviter l'autre parent</button><button id="p-avis">Activer les notifications</button></div><button id="p-quit" style="width:100%;margin-top:8px;background:none">Quitter le partage</button></div>
 <div class="card"><h2>Couleurs</h2><div class="tri" id="th" role="group" aria-label="Couleurs"></div></div>
-<div class="card"><h2>Sauvegarde</h2><p>Gardez une copie de temps en temps : tout est sur ce téléphone et nulle part ailleurs.</p>
+<div class="card"><h2>Sauvegarde</h2><p id="ou"></p>
 <div class="duo"><button id="bk">Enregistrer une copie</button><button id="rs">Reprendre une copie</button></div><input id="bf" type="file" accept="application/json,.json" hidden></div>
 <div class="card"><h2>Pour le pédiatre</h2><p>Le résumé des 7 derniers jours, à coller dans un message.</p>
 <div class="duo"><button id="cp">Copier le résumé</button><button id="csv">Copier tout (tableau)</button></div>
 <textarea id="out" rows="8" readonly hidden style="margin-top:12px" aria-label="Texte à copier"></textarea></div>
 <div id="inst" class="card"><h2>Installer</h2><button class="go" id="ib" hidden>Installer l'application</button><p id="it">Sur iPhone, dans Safari : touchez Partager, puis « Sur l'écran d'accueil ». Sur Android, dans Chrome : ouvrez le menu, puis « Installer l'application ».</p></div>
+<button id="pcode" style="width:100%;margin-top:14px" hidden>J'ai un code de partage</button>
 <p style="margin:18px 0;text-align:center"><a href="confidentialite.html" style="color:var(--act)">Confidentialité et mentions légales</a></p></section>
 </main>
 <style>
@@ -77,6 +79,7 @@ dialog{border:0;color:var(--ink);background:var(--bg);width:100%;max-width:560px
 <nav aria-label="Rubriques"><div class="in" id="tabs"></div></nav>
 <dialog id="dlg" aria-labelledby="dt"><div class="top"><h2 id="dt" style="margin:0 0 14px"></h2><button id="x" type="button">Fermer</button></div><form id="frm" novalidate></form></dialog>
 <div id="toast" role="status" hidden><span></span><button>Annuler</button></div>
+<script src="partage.js"></script>
 <script>
 {
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -98,7 +101,7 @@ const running=()=>all().filter(e=>(e.k==='sein'||e.k==='dodo')&&!e.end);
 const last=f=>all().filter(e=>f(e)&&e.t<=Date.now()).sort((a,b)=>b.t-a.t)[0];
 const say=m=>{$('msg').textContent=m||'';$('msg').hidden=!m};
 const CLE='carnet-bebe';let ok=true;
-const local=()=>{try{localStorage.setItem(CLE,JSON.stringify({days,mes,cfg}));ok=true}catch{ok=false;say("Cet appareil bloque l'enregistrement : les saisies seront perdues à la fermeture.")}};
+const local=()=>{try{localStorage.setItem(CLE,JSON.stringify({days,mes,cfg}));ok=true;window.Partage?.change()}catch{ok=false;say("Cet appareil bloque l'enregistrement : les saisies seront perdues à la fermeture.")}};
 /* un carnet illisible est gardé à part avant de repartir d'un carnet vide */
 const load=()=>{let raw=null;try{raw=localStorage.getItem(CLE);if(!raw)return;const s=JSON.parse(raw);days=s.days||{};mes=s.mes||{};cfg=s.cfg||{}}catch{if(raw)try{localStorage.setItem(CLE+'-secours-'+Date.now(),raw);say("Le carnet enregistré n'a pas pu être lu. Il a été mis de côté sur ce téléphone. Si vous avez une copie, reprenez-la dans l'onglet Bébé.")}catch{}}};
 const patch=(k,id,v)=>{(days[k]??={d:k,e:{}}).e={...days[k].e,[id]:v};local();render()};
@@ -106,7 +109,7 @@ const patch=(k,id,v)=>{(days[k]??={d:k,e:{}}).e={...days[k].e,[id]:v};local();re
 const where=e=>Object.keys(days).find(k=>days[k].e?.[e.id])??key(e.t);
 const put=o=>{const e={k:null,t:0,end:null,side:null,ml:null,milk:null,what:null,color:null,v:null,name:null,txt:null,...o};patch(where(e),e.id,e)};
 const drop=e=>patch(where(e),e.id,null);
-const putM=(id,v)=>{if(v)mes[id]=v;else delete mes[id];local();render()};
+const putM=(id,v)=>{if(v)mes[id]=v;else{delete mes[id];Partage.supprimer('m'+id)}local();render()};
 const toast=(m,undo)=>{clearTimeout(toastT);const t=$('toast');t.hidden=false;t.firstChild.textContent=m;t.lastChild.hidden=!undo;t.lastChild.onclick=()=>{undo();t.hidden=true};toastT=setTimeout(()=>t.hidden=true,6000)};
 
 /* calculs */
@@ -240,13 +243,18 @@ const cleanM=m=>{if(!m||!JOUR.test(m.d))return null;const r={d:m.d,kg:fin(m.kg),
 $('bf').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const was=JSON.stringify({days,mes,cfg});try{const j=JSON.parse(await f.text());if(j?.app!=='carnet-bebe'||!j.days||typeof j.days!=='object')throw 0;const has=new Set(all().map(e=>e.id));
 for(const[k,x]of Object.entries(j.days))if(JOUR.test(k)){const E={...(days[k]?.e||{})};for(const[i,o]of Object.entries(x?.e||{})){if(!ID.test(i)||has.has(i)||i in E)continue;const v=o===null?null:clean(i,o);if(v||o===null)E[i]=v}days[k]={d:k,e:E}}
 for(const[i,m]of Object.entries(j.mes||{})){const v=cleanM(m);if(v&&ID.test(i))mes[i]??=v}
-if(!cfg.name&&!cfg.birth&&j.cfg)cfg={name:str(j.cfg.name,40)||'',birth:JOUR.test(j.cfg.birth)?j.cfg.birth:'',care:Array.isArray(j.cfg.care)?j.cfg.care.map(String):DEF};local();fillCfg();render();toast('Copie ajoutée au carnet',()=>{({days,mes,cfg}=JSON.parse(was));local();fillCfg();render()})}catch{({days,mes,cfg}=JSON.parse(was));toast("Ce fichier n'est pas une copie du carnet.")}};
+if(!cfg.name&&!cfg.birth&&j.cfg)cfg={name:str(j.cfg.name,40)||'',birth:JOUR.test(j.cfg.birth)?j.cfg.birth:'',care:Array.isArray(j.cfg.care)?j.cfg.care.map(String):DEF};local();fillCfg();render();toast('Copie ajoutée au carnet',()=>{const a=JSON.parse(was);for(const k in days)for(const i in days[k].e)if(!(i in(a.days[k]?.e||{})))(a.days[k]??={d:k,e:{}}).e[i]=null;for(const i in mes)if(!a.mes[i])Partage.supprimer('m'+i);({days,mes,cfg}=a);local();fillCfg();render()})}catch{({days,mes,cfg}=JSON.parse(was));toast("Ce fichier n'est pas une copie du carnet.")}};
 let ask;addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;$('ib').hidden=false;$('it').hidden=true});$('ib').onclick=()=>ask?.prompt();
 if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)$('inst').hidden=true;
 if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 
+/* ce que le carnet partagé peut lire et écrire */
+window.Carnet={lire:()=>({days,mes,cfg}),poser:(d,m,c)=>{days=d;mes=m;cfg=c;local();fillCfg();render()},saisie:clean,mesure:cleanM,
+fiche:c=>c&&typeof c==='object'?{name:str(c.name,40)||'',birth:JOUR.test(c.birth)?c.birth:'',care:Array.isArray(c.care)?c.care.map(x=>String(x).slice(0,80)).slice(0,30):DEF}:null,
+idOk:i=>ID.test(i),jourOk:k=>JOUR.test(k),heure:hm,moment:t=>(key(t)===key(Date.now())?'':new Date(t).toLocaleDateString('fr-FR',{day:'numeric',month:'short'})+' à ')+hm(t),dire:m=>toast(m),
+titre:(t,v)=>t==='e'?desc(v).filter(Boolean).join(' : '):t==='m'?'Mesure : '+[v.kg&&fr(v.kg)+' kg',v.cm&&fr(v.cm)+' cm',v.pc&&'tête '+fr(v.pc)+' cm'].filter(Boolean).join(', '):'Fiche de bébé'};
 /* démarrage */
-load();if(!cfg.name&&!cfg.birth)tab='bebe';fillCfg();render();navigator.storage?.persist?.().catch(()=>{});
+load();if(!cfg.name&&!cfg.birth)tab='bebe';fillCfg();render();navigator.storage?.persist?.().catch(()=>{});Partage.demarrer();
 let seen=key(Date.now());const fresher=()=>{const n=key(Date.now());if(n!==seen){if(day===seen)day=n;seen=n}if(tab==='jour')render()};
 setInterval(tick,1000);setInterval(fresher,30000);
 /* le carnet peut être ouvert à deux endroits, application et navigateur : on relit avant de continuer */
