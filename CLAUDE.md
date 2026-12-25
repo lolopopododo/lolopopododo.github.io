@@ -1,6 +1,6 @@
 # Lolo Popo Dodo
 
-Nom choisi par le propriétaire le 25 décembre 2026 (« Lolo Dodo » sous l'icône). Les noms techniques `carnet-bebe` (données, copies, cache) restent inchangés : les renommer ferait perdre les saisies.
+Nom choisi par le propriétaire le 25 décembre 2026 (nom complet aussi sous l'icône, demande du même jour). Les noms techniques `carnet-bebe` (données, copies, cache) restent inchangés : les renommer ferait perdre les saisies.
 
 Application gratuite de suivi journalier pour bébé, destinée à d'autres parents. Elle s'installe depuis un simple lien (PWA), sur Android comme sur iPhone.
 

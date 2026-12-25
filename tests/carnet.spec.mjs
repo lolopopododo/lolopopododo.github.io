@@ -183,7 +183,7 @@ test('deux fenêtres ouvertes ne s\'effacent pas l\'une l\'autre', async ({ page
 
 test('le nom de l\'application est affiché partout', async ({ page, browser }) => {
   const m = await (await page.request.get('/manifest.webmanifest')).json();
-  expect([m.name, m.short_name]).toEqual(['Lolo Popo Dodo', 'Lolo Dodo']);
+  expect([m.name, m.short_name]).toEqual(['Lolo Popo Dodo', 'Lolo Popo Dodo']);
   const c = await browser.newContext({ viewport: { width: 360, height: 740 } }), p = await c.newPage();
   await p.goto('/'); await expect(p).toHaveTitle('Lolo Popo Dodo'); await expect(p.locator('#nom')).toHaveText('Lolo Popo Dodo');
   await largeurOk(p); await c.close();
