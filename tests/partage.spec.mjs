@@ -14,7 +14,7 @@ const telephone = async (browser, info, nom, avant) => {
   const c = await browser.newContext({ viewport, isMobile, hasTouch, locale: 'fr-FR', timezoneId: 'Europe/Paris', baseURL: info.project.use.baseURL, permissions: info.project.use.browserName === 'webkit' ? [] : ['notifications'] });
   const p = await c.newPage(); p.erreurs = []; p.on('pageerror', e => p.erreurs.push(String(e)));
   if (avant) await avant(p);
-  await p.goto('/'); await p.fill('#c-nom', nom); await p.locator('#cfg .go').click();
+  await p.goto('/'); await p.fill('#c-nom', nom); if (nom === 'Lou') await p.fill('#c-nais', '2026-12-05'); await p.locator('#cfg .go').click();
   return p;
 };
 const rejoindre = async (p, code, nom) => { await onglet(p, 'bebe'); await p.click('#pcode'); await p.fill('#p-code', code); await p.fill('#p-nom', nom); await p.locator('#pf .go').click(); if (!code.includes('LOLO')) { await expect(p.locator('#p-err')).toContainText('nouveau carnet'); await p.locator('#pf .go').click(); } await expect(p.locator('#p-etat')).toContainText('À jour'); await onglet(p, 'jour'); };
@@ -37,7 +37,7 @@ test('sans code, rien n\'est envoyé', async ({ browser }, info) => {
   await expect(p.locator('#p-err')).toContainText('pas complet');
   await p.waitForTimeout(1500); expect(dehors).toEqual([]);
   await p.fill('#p-code', 'AAAA-BBBB-CCCC'); await p.locator('#pf .go').click(); await p.locator('#pf .go', { hasText: 'nouveau' }).click();
-  await expect(p.locator('#p-err')).toContainText('pas reconnu');
+  await expect(p.locator('#p-err')).toContainText('ne peut pas être utilisé');
   expect(await p.evaluate(() => localStorage.getItem('carnet-bebe-partage'))).toBeNull();
   await finir(p);
 });
@@ -77,6 +77,19 @@ test('premier lancement : l\'invitation reçue se colle en entier et mène au m�
   await expect(b.locator('#p-etat')).toContainText('À jour'); await expect(b.locator('#nom')).toHaveText('Lou');
   expect(await b.locator('#p-rep').textContent()).toBe(await a.locator('#p-rep').textContent());
   await onglet(b, 'jour'); await expect(lignes(b)).toHaveCount(1);
+  await finir(a, b);
+});
+
+test('entré par erreur dans un carnet séparé, on rejoint le bon avec l\'invitation', async ({ browser }, info) => {
+  const a = await telephone(browser, info, 'Lou'); await couche(a); await a.click('#tiles [data-k=bib]'); await a.locator('#frm .go').click();
+  await rejoindre(a, ACTIVATION, 'Papa');
+  const b = await telephone(browser, info, 'Erreur'); await rejoindre(b, ACTIVATION, 'Maman'); await couche(b, 'selles'); await envoye(b);
+  await expect(lignes(b)).toHaveCount(1);
+  await onglet(b, 'bebe'); await b.click('#p-autre'); await b.fill('#p-code', await invitation(a)); await b.fill('#p-nom', 'Maman'); await b.locator('#pf .go').click();
+  await expect(b.locator('#pd')).toBeHidden(); await expect(b.locator('#nom')).toHaveText('Lou');
+  await expect(b.locator('#c-nais')).toHaveValue('2026-12-05');
+  await onglet(b, 'jour'); await expect(lignes(b)).toHaveCount(3);
+  await synchro(a); await expect(lignes(a)).toHaveCount(3); expect(await carnet(a)).toEqual(await carnet(b));
   await finir(a, b);
 });
 
