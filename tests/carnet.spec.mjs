@@ -9,7 +9,7 @@ const surveiller = page => {
 };
 const largeurOk = async page => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 const onglet = (page, t) => page.locator(`nav [data-t=${t}]`).click();
-const tuile = (page, k) => page.locator(`#tiles [data-k=${k}]`).click();
+const tuile = async (page, k) => { if (k === 'dodo') { await page.click('#plus'); return page.locator('#frm [data-k=dodo]').click(); } await page.locator(`#tiles [data-k=${k}]`).click(); };
 const autre = async (page, k) => { await page.click('#plus'); await page.locator(`#frm [data-k=${k}]`).click(); };
 const lignes = page => page.locator('#list button');
 const valider = page => page.locator('#frm .go', { hasText: 'Enregistrer' }).click();
@@ -258,15 +258,15 @@ test('pendant un dodo, une question avant de noter autre chose', async ({ page }
   // Oui : on note, le dodo continue, et la question ne revient pas tout de suite.
   await tuile(page, 'bib'); await page.click('#v-oui'); await valider(page); await expect(lignes(page)).toHaveCount(2); await expect(run).toHaveText('Dodo · 1 h 00');
   await tuile(page, 'couche'); await expect(q).toBeHidden(); await page.click('[data-quick=pipi]'); await expect(lignes(page)).toHaveCount(3);
-  // Toucher Dodo pose toujours la question, sans jamais lancer un second chrono.
-  await tuile(page, 'dodo'); await page.click('#v-oui'); await expect(page.locator('#dlg')).toBeHidden(); await expect(run).toHaveCount(1);
+  // Impossible de lancer un second dodo.
+  await page.click('#plus'); await expect(page.locator('#frm [data-k=temp]')).toBeVisible(); await expect(page.locator('#frm [data-k=dodo]')).toHaveCount(0); await page.click('#x');
   // Dix minutes plus tard elle revient, aussi pour « Autre » et les soins ; un autre jour, jamais.
   await page.clock.runFor(11 * 60e3); await page.click('#plus'); await expect(q).toBeVisible(); await page.keyboard.press('Escape'); await expect(q).toBeHidden();
   await page.click('#prev'); await tuile(page, 'couche'); await expect(q).toBeHidden(); await page.click('#x'); await page.click('#next');
   // Non : le dodo s'arrête, puis la saisie demandée se fait ; Annuler relance le dodo.
   await page.locator('[data-care=Bain]').click(); await page.click('#v-non'); await expect(run).toHaveCount(0); await expect(page.locator('[data-care=Bain]')).toHaveAttribute('aria-pressed', 'true');
   await annuler(page); await expect(run).toHaveText('Dodo · 1 h 11'); await expect(lignes(page)).toHaveCount(4);
-  await tuile(page, 'dodo'); await page.click('#v-non'); await expect(run).toHaveCount(0); await expect(page.locator('#dlg')).toBeHidden();
+  await page.click('#plus'); await page.click('#v-non'); await expect(run).toHaveCount(0); await page.click('#x');
   await tuile(page, 'bib'); await expect(q).toBeHidden(); await expect(page.locator('#frm')).toBeVisible();
 });
 
@@ -358,6 +358,40 @@ test('réserves : lait et eau suivis par les biberons, ajout à la main, erreurs
   expect(Object.keys(copie.res)).toHaveLength(4); copie.res.faux = { n: 'x', q: 'beaucoup', t: 1 };
   await page.evaluate(() => localStorage.removeItem('carnet-bebe')); await page.goto('about:blank'); await page.goto('/'); await importer(page, copie);
   await onglet(page, 'tend'); await expect(page.locator('.rs')).toHaveCount(4); await expect(rs(page, 'eau')).toContainText('5,8 bouteilles'); await expect(rs(page, 'Lait')).toContainText('0,8 boîte');
+});
+
+test('suivre bébé : le cœur propose le dodo après un repas et rattrape les oublis', async ({ page }) => {
+  await page.clock.setSystemTime(new Date(jourLocal(0) + 'T08:00:00+01:00')); await page.reload();
+  const dit = page.locator('#dit'), run = page.locator('#run b'), dp = v => page.locator(`#dit [data-dp=${v}]`), min = n => page.clock.runFor(n * 60e3), bib = async () => { await tuile(page, 'bib'); await valider(page); };
+  const dodos = async () => Object.values((await lire(page)).days).flatMap(d => Object.values(d.e)).filter(e => e?.k === 'dodo').map(e => [e.t, e.end].map(t => t && new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })));
+  await expect(page.locator('#tiles button')).toHaveCount(3); await expect(dit.locator('[data-dp]')).toHaveCount(0);
+  // Une couche seule ne propose rien ; un biberon, si. Une touche lance le dodo.
+  await tuile(page, 'couche'); await page.click('[data-quick=pipi]'); await expect(dit.locator('[data-dp]')).toHaveCount(0);
+  await bib(); await expect(dp('go')).toHaveText("Je m'endors"); await largeurOk(page); await min(10); await dp('go').click(); await expect(run).toHaveText('Dodo · 0 min'); await expect(dit).toContainText('Chut, je dors'); await expect(dit.locator('[data-dp]')).toHaveCount(0);
+  await min(50); await page.locator('[data-stop]').click(); expect(await dodos()).toEqual([['08:10', '09:00']]); await expect(dit.locator('[data-dp]')).toHaveCount(0); // réveillé : plus de question
+  // Oubli complet : au repas suivant, une touche ajoute le dodo.
+  await min(120); await bib(); await expect(dit).not.toContainText("J'ai dormi"); // éveillé depuis 9 h, sans repas entre-temps
+  await min(180); await expect(dit).toContainText('Je dors depuis 11:00 ?'); await bib(); await expect(dit).toContainText("J'ai dormi de 11:00 à 14:00 ?"); await largeurOk(page);
+  await dp('oui').click(); expect(await dodos()).toEqual([['08:10', '09:00'], ['11:00', '14:00']]); await expect(dp('go')).toBeVisible();
+  await annuler(page); await expect(dit).toContainText("J'ai dormi de 11:00 à 14:00 ?"); expect(await dodos()).toHaveLength(1);
+  // Une couche notée juste avant le repas ne fait pas oublier la question ; un rechargement non plus.
+  await tuile(page, 'couche'); await page.click('[data-quick=pipi]'); await page.reload(); await expect(dit).toContainText("J'ai dormi de 11:00 à 14:00 ?");
+  await dp('ajuster').click(); await page.fill('#f-t', jourLocal(0) + 'T11:30'); await valider(page); expect((await dodos())[1]).toEqual(['11:30', '14:00']); await expect(dit).not.toContainText("J'ai dormi");
+  // Ouverture pendant le silence : « Oui » reprend le dodo depuis le dernier signe d'éveil.
+  await min(60); await expect(dit).toContainText('Je dors depuis 14:00 ?'); await dp('encore').click(); await expect(run).toHaveText('Dodo · 1 h 00'); await page.locator('[data-stop]').click();
+  // « Non » : la question s'en va, reste à l'écart après un rechargement, et repart de ce moment-là.
+  await min(5); await bib(); await min(50); await dp('non').click(); await expect(dit).not.toContainText('Je dors depuis'); await page.reload(); await expect(dp('go')).toBeVisible();
+  await min(46); await expect(dit).toContainText('Je dors depuis 15:55 ?'); expect(await dodos()).toHaveLength(3);
+  // Tétée en cours : rien n'est demandé. Jour précédent : non plus.
+  await tuile(page, 'sein'); await page.locator('#frm [data-side=G]').first().click(); await expect(dit.locator('[data-dp]')).toHaveCount(0); await page.locator('[data-stop]').click(); await expect(dit).toContainText("J'ai dormi de 15:55 à 16:41 ?");
+  await page.click('#prev'); await expect(dit.locator('[data-dp]')).toHaveCount(0);
+});
+
+test('suivre bébé : la nuit, et une application laissée de côté', async ({ page }) => {
+  await page.clock.setSystemTime(new Date(jourLocal(0) + 'T22:30:00+01:00')); await page.reload(); const dit = page.locator('#dit');
+  await tuile(page, 'bib'); await valider(page); await page.clock.fastForward(4 * 36e5); await tuile(page, 'bib'); await valider(page);
+  await expect(dit).toContainText("J'ai dormi de 22:30 à 02:30 ?"); await page.locator('#dit [data-dp=oui]').click(); await expect(dit).toContainText('2 h 30 de dodo'); await page.click('#prev'); await expect(dit).toContainText('1 h 30 de dodo'); await page.click('#next');
+  await page.clock.fastForward(13 * 36e5); await expect(dit.locator('[data-dp]')).toHaveCount(0); await tuile(page, 'bib'); await valider(page); await expect(dit).not.toContainText("J'ai dormi"); // plus de 12 h sans rien noter
 });
 
 test('une journée très remplie : aucun logo ne se chevauche', async ({ page }) => {
