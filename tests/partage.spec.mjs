@@ -157,6 +157,7 @@ test('l\'autre parent reçoit une notification avec l\'intitulé', async ({ brow
 });
 
 test('rappel de repas : envoyé à l\'heure à tous, repoussé par un nouveau repas, texte illisible pour le serveur', async ({ browser }, info) => {
+  test.setTimeout(60000);
   test.skip(info.project.name !== 'android-390', 'La réception réelle sur iPhone se vérifie sur le téléphone');
   const ecdh = createECDH('prime256v1'), pub = ecdh.generateKeys(), auth = randomBytes(16), recus = [], envois = [];
   const srv = createServer((q, r) => { const m = []; q.on('data', d => m.push(d)).on('end', () => { recus.push({ u: q.url, t: Date.now(), ttl: q.headers.ttl, c: Buffer.concat(m) }); r.writeHead(201).end(); }); });
@@ -184,10 +185,16 @@ test('rappel de repas : envoyé à l\'heure à tous, repoussé par un nouveau re
   await s.send('ServiceWorker.enable'); await expect.poll(() => id).toBeTruthy();
   await s.send('ServiceWorker.deliverPushMessage', { origin: new URL(b.url()).origin, registrationId: id, data: message });
   await expect.poll(() => b.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(n => n.title + ' | ' + n.body).join())).toMatch(/^Lou : c'est l'heure de manger \| Dernier repas à \d\d:\d\d, il y a 30 min\.$/);
+  // Un second rappel s'affiche à côté du premier : il ne le remplace pas en silence.
+  await s.send('ServiceWorker.deliverPushMessage', { origin: new URL(b.url()).origin, registrationId: id, data: message });
+  await expect.poll(() => b.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map(n => n.tag))).toEqual(['', '']);
+  // Bouton d'essai : vers ce téléphone seulement, après une dizaine de secondes.
+  const avant = recus.length, t0 = Date.now(); await onglet(a, 'bebe'); await a.click('#r-essai'); await expect(a.locator('#toast')).toContainText('dans 10 secondes');
+  await expect.poll(() => recus.slice(avant).map(r => r.u), { timeout: 14000 }).toEqual(['/a']); expect(Date.now() - t0).toBeGreaterThan(9000);
   // Une synchronisation de plus ne le renvoie pas ; un repas noté à temps repousse le suivant.
   await synchro(a); await repas(5); await envoye(a); await onglet(a, 'jour'); await a.click('#tiles [data-k=bib]'); await a.locator('#frm .go').click(); await envoye(a);
   await a.evaluate(() => { const c = Carnet.lire(); for (const d of Object.values(c.days)) for (const i in d.e) if (i[0] === 'r') { d.e[i] = null; } Carnet.poser(c.days, c.mes, c.cfg); }); await envoye(a);
-  await a.waitForTimeout(6500); expect(rappels()).toHaveLength(2);
+  await a.waitForTimeout(6500); expect(rappels()).toHaveLength(3); // deux rappels et l'essai
   srv.close(); await finir(a, b);
 });
 

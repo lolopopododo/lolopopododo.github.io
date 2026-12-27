@@ -63,8 +63,15 @@ export class Carnet extends DurableObject {
     this.sql.exec('UPDATE rappel SET fait=1');
     await this.prevenir(r.m, '', 1800);
   }
-  async prevenir(avis, sauf, ttl) {
-    await Promise.all(this.sql.exec('SELECT * FROM abonnes WHERE appareil<>?', sauf).toArray().map(async a => {
+  // Essai demandé depuis un téléphone : il ne part que vers lui, assez tard pour avoir le temps de le verrouiller.
+  essayer({ appareil, avis }) {
+    if (!this.existe()) return null;
+    if (!this.sql.exec('SELECT 1 FROM abonnes WHERE appareil=?', appareil).toArray().length) return { ok: false };
+    if (!(Date.now() < this.essaiA)) { this.essaiA = Date.now() + 10000; this.ctx.waitUntil(new Promise(r => setTimeout(r, 10000)).then(() => this.prevenir(avis, '', 1800, appareil))); }
+    return { ok: true };
+  }
+  async prevenir(avis, sauf, ttl, seul = null) {
+    await Promise.all(this.sql.exec('SELECT * FROM abonnes WHERE appareil<>? AND (? IS NULL OR appareil=?)', sauf, seul, seul).toArray().map(async a => {
       try { const s = await envoyer(a, avis, this.env, ttl); if (s === 404 || s === 410) this.sql.exec('DELETE FROM abonnes WHERE appareil=? AND endpoint=?', a.appareil, a.endpoint); } catch {}
     }));
   }
@@ -113,6 +120,9 @@ export default {
       if (a && !(texte(a.endpoint, 1000) && endpointOk(a.endpoint, env) && texte(a.p256dh, 100) && texte(a.auth, 40))) return rep(400, { erreur: 'format' });
       r = await carnet.abonner(c);
       if (r) r.vapid = env.VAPID_PUBLIC;
+    } else if (chemin === '/essai') {
+      if (!texte(c.avis, 3000)) return rep(400, { erreur: 'format' });
+      r = await carnet.essayer(c);
     } else return rep(404, { erreur: 'introuvable' });
     return r ? rep(200, r) : rep(401, { erreur: 'code' });
   },

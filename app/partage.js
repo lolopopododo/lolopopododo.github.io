@@ -56,7 +56,7 @@ for(let tour=0;tour<400&&S;tour++){const P=plat();examiner(P);garder();
 const L=Object.entries(S.meta).filter(([,m])=>m[2]).slice(0,LOT).map(([c,m])=>({c,m:[...m],p:P[c]||{t:c[0],i:c.slice(1),v:null}}));
 const fiches=await Promise.all(L.map(async x=>{const i=await cacher(x.c);return{i,d:await chiffrer({...x.p,u:x.m[0]},i)}}));
 /* rappel de repas : le serveur ne connaît que l'heure d'envoi, le texte est chiffré */
-const R=Carnet.rappel(),rappel=R?{a:R.a,m:await chiffrer({t:R.t.slice(0,120),b:R.b,g:R.g},'avis')}:null;
+const R=Carnet.rappel(),rappel=R?{a:R.a,m:await chiffrer({t:R.t.slice(0,120),b:R.b},'avis')}:null;
 const r=await appel('/echanger',{depuis:S.n,appareil:S.appareil,fiches,avis:await annonce(L),rappel},K,vite);if(!S)return;
 if(r.ok){S.n=r.n;for(const x of L){const m=S.meta[x.c];if(m){m[3]=1;if(m[0]===x.m[0]&&m[1]===x.m[1])m[2]=0}if(x.p.v)titres[x.c]=Carnet.titre(x.p.t,x.p.v)}garder();etat='';quand=Date.now();if(!Object.values(S.meta).some(m=>m[2]))break}
 else{const recu=[];for(const f of r.fiches)try{recu.push(await dechiffrer(f.d,f.i))}catch{}
@@ -73,6 +73,9 @@ const activerAvis=async()=>{if(!possible())return Carnet.dire("Ouvrez d'abord l'
 if(await Notification.requestPermission()!=='granted')return Carnet.dire('Notifications refusées. Vous pouvez les permettre dans les réglages du téléphone.');
 try{await abonner();Carnet.dire('Notifications activées')}catch{Carnet.dire("Les notifications n'ont pas pu être activées. Réessayez.")}peindre()};
 const couperAvis=async()=>{S.avis=0;garder();peindre();try{await appel('/abonner',{appareil:S.appareil,abo:null})}catch{}try{await(await(await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe()}catch{}};
+
+/* essai demandé par le parent : même chemin que le vrai rappel, vers ce téléphone seulement */
+const essai=async()=>{if(!S)return;try{const r=await appel('/essai',{appareil:S.appareil,avis:await chiffrer({t:'Essai du rappel de repas',b:'Cette notification arrive bien sur ce téléphone.'},'avis')});Carnet.dire(r.ok?"Verrouillez vite le téléphone : l'essai arrive dans 10 secondes":'Coupez puis réactivez les notifications dans « Carnet partagé »')}catch{Carnet.dire("Pas de connexion. L'essai n'est pas parti.")}};
 
 /* rejoindre, inviter, quitter */
 const entrer=async(texte,nom,nouveau)=>{const inv=invitation(texte),act=/\b[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}\b/.exec(texte.toUpperCase());if(!inv&&!act)throw Error("Ce code n'est pas complet. Copiez tout le message reçu, puis collez-le ici.");
@@ -103,7 +106,7 @@ else if(b.id==='p-quit')fenetre('Quitter le partage ?','<p>Ce téléphone garde 
 window.Partage={
 change:()=>{if(!S)return;const f=lireS();if(f?.code===S.code&&f.n>S.n)S=f;examiner(plat());garder();prevoir(1200)},
 supprimer:c=>{if(!S)return;const m=S.meta[c];if(m?.[3])S.meta[c]=[Math.max(Date.now(),m[0]+1),'x',1,1];else delete S.meta[c]},
-peindre,avis:()=>!S?'sans':S.avis?'oui':'non',
+peindre,essai,avis:()=>!S?'sans':S.avis?'oui':'non',
 demarrer:async()=>{S=SERVEUR?lireS():null;peindre();if(!S)return;
 /* les versions d'avant le rappel et les réserves les laissaient de côté : on relit tout une fois */if(S.fiche2!==2){S.fiche2=2;S.n=0;const m=S.meta.c;if(m&&!m[2])m[0]=0;garder()}for(const[c,p]of Object.entries(plat()))if(p.v)titres[c]=Carnet.titre(p.t,p.v);
 try{K=await cles(S.code);S.repere=repere(K);peindre();await coffre(K.aes)}catch{}await echanger();if(S?.avis&&possible()&&Notification.permission==='granted')abonner().catch(()=>{})}};
